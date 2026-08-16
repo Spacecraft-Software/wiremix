@@ -7,5 +7,5 @@
 
 ## Skills to load
 
-Load `spacecraft-standard-constitution`, `spacecraft-cli-standard`,
+Load `spacecraft-steelbore-standard`, `spacecraft-cli-standard`,
 `spacecraft-agentic-cli`, and `microsoft-rust-guidelines` before working here.
