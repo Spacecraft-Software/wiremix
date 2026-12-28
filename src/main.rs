@@ -62,11 +62,11 @@ fn main() -> Result<()> {
     };
     // Spawn the wirehose thread to monitor PipeWire
     let client = Session::spawn(config.remote.clone(), event_handler)?;
-    let _input_handle = input::spawn(Arc::clone(&event_tx));
 
     #[cfg(debug_assertions)]
     if opt.dump_events {
         // Event dumping mode for debugging the monitor code
+        let _input_handle = input::spawn(Arc::clone(&event_tx));
         for received in event_rx {
             use wiremix::event::Event;
             match received {
@@ -87,6 +87,9 @@ fn main() -> Result<()> {
     }
     let mut terminal = ratatui::init();
     terminal.clear()?;
+    // Start reading input only after clear(): it asks the terminal for the
+    // cursor position, and a running input thread blocks the reply.
+    let _input_handle = input::spawn(Arc::clone(&event_tx));
     let app_result =
         app::App::new(&client, event_rx, config).run(&mut terminal);
     ratatui::restore();
