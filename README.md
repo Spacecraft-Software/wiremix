@@ -371,8 +371,7 @@ cargo build  --release --features gui --bin wiremix-gui
 cargo run    --features gui --bin wiremix-gui
 ```
 
-The `gui` feature requires a newer toolchain than the core MSRV (1.74): current
-Slint needs **Rust ≥ 1.88**. The TUI/CLI MSRV is unaffected.
+The `gui` feature has the same minimum as the TUI and CLI: **Rust ≥ 1.88**.
 
 ## Project Posture
 

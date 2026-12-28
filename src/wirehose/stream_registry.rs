@@ -74,7 +74,7 @@ impl<D> StreamRegistry<D> {
             if let Some(listeners) = self.listeners.get_mut(&stream_id) {
                 self.garbage_listeners.append(listeners);
             }
-            let _ = self.gc_fd.arm();
+            let _ = self.gc_fd.write(1);
         }
 
         let v = self.listeners.entry(stream_id).or_default();
@@ -88,11 +88,11 @@ impl<D> StreamRegistry<D> {
             let _ = stream.disconnect();
             self.garbage_streams.push(stream);
             self.garbage_ids.insert(stream_id);
-            let _ = self.gc_fd.arm();
+            let _ = self.gc_fd.write(1);
         }
         if let Some(listeners) = self.listeners.get_mut(&stream_id) {
             if !listeners.is_empty() {
-                let _ = self.gc_fd.arm();
+                let _ = self.gc_fd.write(1);
                 self.garbage_ids.insert(stream_id);
             }
             self.garbage_listeners.append(listeners);

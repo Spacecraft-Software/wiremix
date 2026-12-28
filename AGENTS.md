@@ -9,8 +9,8 @@ skills; this file is only what is special about **wiremix**.
 A dual-mode PipeWire mixer: an interactive ratatui **TUI** and a machine-readable
 **CLI**, plus an optional Slint **desktop GUI** (`wiremix-gui`, `gui` feature).
 It is a `GPL-3.0-or-later` fork of upstream `wiremix` (MIT/Apache-2.0,
-Thomas Sowell). Rust, MSRV 1.74, edition 2021 — the `gui` feature needs Rust
-≥ 1.88 (current Slint), but the default TUI/CLI MSRV is unchanged.
+Thomas Sowell). Rust, MSRV 1.88 (follows upstream), edition 2021; the dev shell
+uses the toolchain pinned in `rust-toolchain.toml`.
 
 ## Build / test / lint (run inside `nix develop`)
 
@@ -25,7 +25,7 @@ nix develop -c cargo clippy --locked --all-features --all-targets -- -D warnings
 nix develop -c cargo fmt --all --check          # rustfmt max_width = 80
 nix develop -c reuse lint                        # REUSE/SPDX compliance
 
-# Optional desktop GUI (not in default build; needs Rust >= 1.88):
+# Optional desktop GUI (not in default build):
 nix develop -c cargo build --locked --features gui --bin wiremix-gui
 ```
 
@@ -79,9 +79,8 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
 A C toolchain and PipeWire headers are required (the `pipewire`/`libspa` crates
 use bindgen). **Build inside `nix develop`** — it provides `pkg-config`, the
 PipeWire libs, and the bindgen hook; outside it the build fails at `libspa-sys`.
-MSRV is **1.74.0** for the default TUI/CLI; the optional `gui` feature (Slint)
-needs **Rust ≥ 1.88**, so `--all-features` (below) requires the newer toolchain
-the dev shell ships.
+MSRV is **1.88.0** for every frontend; the dev shell ships the newer toolchain
+pinned in `rust-toolchain.toml`.
 
 ```sh
 nix develop                  # interactive dev shell (.envrc autoloads via direnv); or prefix one-shot:
@@ -233,8 +232,8 @@ neither Slint nor a graphics stack; the `gui` feature gates an extra binary,
 `wiremix-gui` (`[[bin]] required-features = ["gui"]`), and `build.rs` compiles
 `ui/main.slint` only when the feature is on (`#[cfg(feature = "gui")]`). It is
 built on [Slint](https://slint.dev) with the **software renderer + winit
-backend** (no GPU), so current Slint requires **Rust ≥ 1.88** — hence the dev
-shell tracks a recent nixpkgs; the core TUI/CLI MSRV (1.74) is unchanged.
+backend** (no GPU). Slint is locked at 1.14.1: newer releases need the
+`fontconfig` system library, which the dev shell and packages do not provide.
 
 Like the CLI, it drives the same `wirehose` `Session` + `view::View` core and
 never touches `pipewire`/`libspa` directly. `src/gui/main.rs` spawns a

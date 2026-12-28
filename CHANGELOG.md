@@ -12,8 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional desktop GUI (`wiremix-gui`), a Slint frontend built with the `gui`
   cargo feature. Drives the same `wirehose`/`View` core as the TUI and CLI:
   tabbed mixer with volume sliders, mute, default selection, routing/profile
-  dropdowns, and live peak meters. Not built by default; the `gui` feature
-  requires Rust ≥ 1.88 (the core MSRV of 1.74 is unchanged).
+  dropdowns, and live peak meters. Not built by default.
+
+### Changed
+
+- Merged upstream changes up to 2026-10-16, including ratatui 0.30 and
+  pipewire 0.10.
+- Minimum Rust version raised from 1.74.0 to 1.88.0, following upstream.
 
 ## [0.11.0] - 2026-06-04
 

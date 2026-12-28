@@ -18,6 +18,7 @@
       ...
     }:
     let
+      rustToolchain = (nixpkgs.lib.importTOML ./rust-toolchain.toml).toolchain;
       eachSystem =
         callback:
         nixpkgs.lib.genAttrs (import systems) (
@@ -27,19 +28,23 @@
     {
       devShells = eachSystem (pkgs: {
         default =
+          assert nixpkgs.lib.assertMsg (
+            pkgs.rustc.version == rustToolchain.channel
+          ) "rust-toolchain.toml version does not match flake";
           with pkgs;
           mkShell {
             packages = [
               rustc
               cargo
               rustfmt
-              nixfmt-rfc-style
+              nixfmt
               clippy
               pkg-config
               rustPlatform.bindgenHook
               typos
               reuse # REUSE/SPDX lint (Standard §4.3)
               texinfo # makeinfo / texi2pdf for the manual (Standard §8)
+              cargo-msrv
 
               pipewire
             ];

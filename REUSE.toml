@@ -7,6 +7,13 @@
 
 version = 1
 
+# Upstream files that arrive without headers.
+[[annotations]]
+path = ["rust-toolchain.toml", ".github/dependabot.yml"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Thomas Sowell <tom@ldtlb.com>"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
 # Generated lockfiles — no inline header possible.
 [[annotations]]
 path = ["Cargo.lock", "flake.lock"]
