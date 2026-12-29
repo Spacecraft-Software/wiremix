@@ -102,9 +102,13 @@ wins):
 @item @code{stdout} is piped or redirected: JSON.
 @end enumerate
 
-@option{--format explore} selects the TUI explicitly. When an agent environment
-is detected and no subcommand is given, wiremix does @emph{not} start the TUI;
-it prints a pointer to @samp{wiremix --help} and exits.
+@env{AI_AGENT} and @env{AGENT} count when set to any non-empty value; @env{CI}
+does not count when it is @samp{0} or @samp{false}.
+
+@option{--format explore} selects the TUI explicitly. The TUI does @emph{not}
+start in an agent environment, when @code{stdout} is not a terminal, or when
+@env{TERM} is @samp{dumb}. Without a subcommand, wiremix then prints a warning
+and the output of @samp{wiremix node list --json}.
 
 @subheading TUI options
 
@@ -112,7 +116,7 @@ These options configure the TUI and are also honored when running it:
 @option{-c}/@option{--config}, @option{-r}/@option{--remote},
 @option{-f}/@option{--fps}, @option{-s}/@option{--char-set},
 @option{-t}/@option{--theme}, @option{-p}/@option{--peaks},
-@option{--mouse}/@option{--no-mouse}, @option{-v}/@option{--tab},
+@option{--mouse}/@option{--no-mouse}, @option{--tab},
 @option{-T}/@option{--tabs}, @option{-m}/@option{--max-volume-percent},
 @option{--enforce-max-volume}, and @option{--lazy-capture}. Run
 @samp{wiremix --help} for the full list, or see @ref{Configuration} for the
@@ -206,8 +210,11 @@ List metadata objects and their properties.
 Show one metadata object; @var{name} defaults to @samp{default}.
 @item server info
 Show the default sink/source, object counts, and the connected remote.
-@item schema
-Print the JSON Schema (Draft 2020-12) describing the whole CLI.
+@item schema [@var{command}]
+Print the JSON Schema (Draft 2020-12) describing the whole CLI, or one command
+such as @samp{node list}. With @option{--format} set to @code{anthropic},
+@code{openai}, @code{gemini} or @code{mcp}, print tool definitions for that
+tool-calling API instead.
 @item describe
 Print a capability manifest of the CLI.
 @end table
@@ -221,13 +228,15 @@ These flags are accepted by every subcommand.
 @item --json
 Alias for @option{--format json}.
 @item --format @var{fmt}
-One of @code{json}, @code{jsonl}, or @code{explore} (the TUI).
+One of @code{json}, @code{jsonl}, @code{yaml}, @code{csv}, or @code{explore}
+(the TUI). CSV has no envelope, so its metadata goes to @code{stderr}.
 @item --fields @var{a,b,@dots{}}
 Restrict output records to the listed fields, reducing token cost for agents.
+A field that no record has produces a warning.
 @item --dry-run
 Emit the action plan as JSON and make no changes (write commands).
-@item --verbose
-Diagnostic output to @code{stderr}.
+@item -v, --verbose
+Diagnostic output to @code{stderr}. Cannot be combined with @option{--quiet}.
 @item -q, --quiet
 Suppress non-error @code{stderr}.
 @item --color @var{when}
@@ -244,7 +253,7 @@ Skip confirmation in non-interactive mode.
 @item -h, --help
 Print help.
 @item -V, --version
-Print version and maintainer attribution.
+Print version and maintainer attribution, as JSON with @option{--json}.
 @end table
 
 @node JSON Output and Exit Codes
@@ -275,6 +284,12 @@ Its @code{hint} field is a @emph{runnable} command, not prose:
   "message": "no node with id 999",
   "hint": "wiremix node list --json", @dots{}@}@}
 @end example
+
+@subheading Warnings and notes
+
+Other messages use a @code{diagnostic} object with a @code{severity} of
+@code{warn} or @code{info}, one per line on @code{stderr}. In a terminal they
+appear as @samp{[WARN]} and @samp{[INFO]} lines, and errors as @samp{[ERROR]}.
 
 @subheading Exit codes
 

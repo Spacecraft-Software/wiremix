@@ -10,14 +10,34 @@ use serde_json::Value;
 
 /// The `--format` values accepted by every command.
 ///
-/// `yaml` and `csv` from the full set defined by the CLI Standard are not yet implemented; `json` and
-/// `jsonl` cover the machine-readable contract, `explore` is the TUI.
+/// `explore` is the TUI. The last four wrap `schema` output for a specific
+/// tool-calling API and are only valid with that command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 #[clap(rename_all = "lowercase")]
 pub enum Format {
     Json,
     Jsonl,
+    Yaml,
+    Csv,
     Explore,
+    /// `schema` only: Anthropic tool definitions
+    Anthropic,
+    /// `schema` only: OpenAI strict function definitions
+    Openai,
+    /// `schema` only: Gemini function declarations
+    Gemini,
+    /// `schema` only: MCP `tools/list` result
+    Mcp,
+}
+
+impl Format {
+    /// Whether this format only applies to `wiremix schema`.
+    pub fn is_schema_only(self) -> bool {
+        matches!(
+            self,
+            Format::Anthropic | Format::Openai | Format::Gemini | Format::Mcp
+        )
+    }
 }
 
 /// `--color` control. Output is plain text, so this is accepted for
@@ -36,6 +56,8 @@ pub enum Mode {
     Human,
     Json,
     Jsonl,
+    Yaml,
+    Csv,
 }
 
 /// Outcome of the §5 detection cascade.
@@ -57,7 +79,13 @@ pub fn resolve(json: bool, format: Option<Format>) -> Resolved {
         return match format {
             Format::Json => Resolved::Output(Mode::Json),
             Format::Jsonl => Resolved::Output(Mode::Jsonl),
+            Format::Yaml => Resolved::Output(Mode::Yaml),
+            Format::Csv => Resolved::Output(Mode::Csv),
             Format::Explore => Resolved::Tui,
+            Format::Anthropic
+            | Format::Openai
+            | Format::Gemini
+            | Format::Mcp => Resolved::Output(Mode::Json),
         };
     }
     if agent_env() {
@@ -74,13 +102,48 @@ pub fn resolve(json: bool, format: Option<Format>) -> Resolved {
 /// (CLI Standard §5, Agentic CLI §4). `CLAUDECODE`/`CURSOR_AGENT`/`GEMINI_CLI`
 /// are informational only and deliberately not consulted here.
 pub fn agent_env() -> bool {
-    env_true("AI_AGENT") || env_true("AGENT") || env_true("CI")
+    agent_set() || ci_set()
 }
 
-fn env_true(key: &str) -> bool {
-    std::env::var_os(key).is_some_and(|value| {
-        !value.is_empty() && value != "0" && value != "false"
-    })
+/// Whether an agent is running us. Any non-empty value counts: agents set
+/// these to a descriptive string, not to a boolean.
+pub fn agent_set() -> bool {
+    ["AI_AGENT", "AGENT"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
+}
+
+/// Whether `CI` is set to a true value.
+fn ci_set() -> bool {
+    std::env::var_os("CI")
+        .is_some_and(|v| !v.is_empty() && v != "0" && v != "false")
+}
+
+/// Why the TUI cannot run here, if it cannot. `requested` is whether the user
+/// asked for it with `--format explore`, which overrides `CI`.
+pub fn tui_blocker(requested: bool) -> Option<&'static str> {
+    if agent_set() {
+        Some("an agent environment variable is set")
+    } else if ci_set() && !requested {
+        Some("`CI` is set")
+    } else if !std::io::stdout().is_terminal() {
+        Some("stdout is not a terminal")
+    } else if std::env::var_os("TERM").is_some_and(|term| term == "dumb") {
+        Some("`TERM` is `dumb`")
+    } else {
+        None
+    }
+}
+
+/// Parse a free-text argument, rejecting input no PipeWire name can match.
+pub fn parse_text(text: &str) -> Result<String, String> {
+    if text.is_empty() {
+        Err(String::from("must not be empty"))
+    } else if text.chars().any(char::is_control) {
+        Err(String::from("must not contain control characters"))
+    } else {
+        Ok(text.to_string())
+    }
 }
 
 /// Restrict every record in `value` to the requested field names

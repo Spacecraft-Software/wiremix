@@ -13,15 +13,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cargo feature. Drives the same `wirehose`/`View` core as the TUI and CLI:
   tabbed mixer with volume sliders, mute, default selection, routing/profile
   dropdowns, and live peak meters. Not built by default.
+- `--format yaml` and `--format csv`.
+- `schema` accepts a command name, and `--format anthropic`, `openai`, `gemini`
+  or `mcp` for tool definitions.
+- `--version --json`, and `-v` for `--verbose`.
+- Examples in the help of every subcommand.
 
 ### Changed
 
 - Merged upstream changes up to 2026-10-16, including ratatui 0.30 and
   pipewire 0.10.
 - Minimum Rust version raised from 1.74.0 to 1.88.0, following upstream.
+- **Breaking:** `-v` now means `--verbose`. Use `--tab` to choose the initial
+  tab.
+- **Breaking:** a `--config` file that does not exist is an error instead of
+  being ignored.
+- Subcommands print tables and `field: value` lines in a terminal instead of
+  JSON. Piped output is still JSON.
+- Without a subcommand, wiremix prints the node list as JSON, with a warning,
+  where the TUI cannot run. It used to crash or print only a notice.
+- `--verbose` and `--quiet` can no longer be combined.
 
 ### Fixed
 
+- Invalid arguments are reported as JSON errors in machine mode, and every
+  error has a runnable hint.
+- `AI_AGENT` and `AGENT` count as set whatever their value.
+- Empty names and names with control characters are rejected, and `--fields`
+  warns about fields that do not exist.
 - `node set-volume`, `node balance` and `device set-profile` crashed in debug
   builds and rejected `--name` in release builds.
 - README, manual and `SKILL.md` no longer list commands and output formats that

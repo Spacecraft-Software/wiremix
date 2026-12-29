@@ -39,10 +39,6 @@ impl Connection {
         let handler = move |event| tx.send(event).is_ok();
         let session = Session::spawn(remote, handler).map_err(|e| {
             AppError::unavailable(format!("failed to connect to PipeWire: {e}"))
-                .with_hint(
-                    "check PipeWire is running (`systemctl --user status \
-                     pipewire`) or pass --remote <name>",
-                )
         })?;
 
         let mut state = State::default();
@@ -63,9 +59,6 @@ impl Connection {
                     return Err(AppError::new(
                         ErrorCode::Timeout,
                         "timed out waiting for PipeWire state",
-                    )
-                    .with_hint(
-                        "check PipeWire is running or pass --remote <name>",
                     ));
                 }
                 Err(RecvTimeoutError::Disconnected) => {

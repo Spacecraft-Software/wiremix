@@ -13,11 +13,30 @@ use crossterm::{
 };
 
 use wiremix::app;
+use wiremix::cli::{
+    self,
+    error::{AppError, ErrorCode},
+};
 use wiremix::config::Config;
 use wiremix::event::Event;
 use wiremix::input;
 use wiremix::opt::Opt;
 use wiremix::wirehose::Session;
+
+/// Load the configuration, requiring the file to exist if the user named it.
+fn load_config(opt: &Opt) -> Result<Config, AppError> {
+    if let Some(path) = opt.config.as_deref().filter(|path| !path.exists()) {
+        return Err(AppError::not_found(format!(
+            "configuration file `{}` does not exist",
+            path.display()
+        ))
+        .with_hint("wiremix --config /dev/null server info"));
+    }
+    let default_path = Config::default_path();
+    let path = opt.config.as_deref().or(default_path.as_deref());
+    Config::try_new(path, opt)
+        .map_err(|e| AppError::new(ErrorCode::Config, format!("{e:#}")))
+}
 
 fn main() -> Result<()> {
     // Event channel for sending PipeWire and input events to the UI
@@ -25,33 +44,33 @@ fn main() -> Result<()> {
     let event_tx = Arc::new(event_tx);
 
     // Parse command-line arguments
-    let opt = Opt::parse();
+    let args: Vec<_> = std::env::args_os().collect();
+    let opt = cli::usage::parse(&args)
+        .unwrap_or_else(|code| std::process::exit(code.code()));
 
-    let config_default_path = Config::default_path();
-    let config_path = opt.config.as_deref().or(config_default_path.as_deref());
+    let config = cli::check_flags(&opt.global, opt.command.as_ref())
+        .and_then(|()| load_config(&opt))
+        .unwrap_or_else(|err| {
+            let code = cli::fail(&err, &opt.global, opt.command.as_ref());
+            std::process::exit(code.code())
+        });
 
-    let config = Config::try_new(config_path, &opt)?;
+    #[cfg(debug_assertions)]
+    let dump_events = opt.dump_events;
+    #[cfg(not(debug_assertions))]
+    let dump_events = false;
 
-    // One-shot machine CLI: a subcommand was given. Runs, prints, and exits
-    // without ever starting the TUI. The connection is dropped inside `run`.
-    if let Some(command) = opt.command {
-        let code = wiremix::cli::run(command, &opt.global, config);
+    // One-shot machine CLI: a subcommand was given, or the TUI can't run here.
+    // Runs, prints, and exits without ever starting the TUI. The connection is
+    // dropped inside `run`.
+    let one_shot = match opt.command {
+        Some(command) => Some((command, opt.global)),
+        None if dump_events => None,
+        None => cli::default_command(&opt.global),
+    };
+    if let Some((command, global)) = one_shot {
+        let code = cli::run(command, &global, config);
         std::process::exit(code.code());
-    }
-
-    // No subcommand: the interactive TUI. Don't trap an agent in a render loop
-    // (CLI Standard §5) — detect agent environments and bail with a pointer.
-    if wiremix::cli::output::agent_env() {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "notice": "wiremix runs an interactive TUI when given no \
-                           subcommand, but an agent environment was detected. \
-                           Run a subcommand (e.g. `wiremix node list --json`) \
-                           or `wiremix --help`.",
-            })
-        );
-        return Ok(());
     }
 
     // Handler for events from PipeWire - just wrap them and put them on the
@@ -64,7 +83,7 @@ fn main() -> Result<()> {
     let client = Session::spawn(config.remote.clone(), event_handler)?;
 
     #[cfg(debug_assertions)]
-    if opt.dump_events {
+    if dump_events {
         // Event dumping mode for debugging the monitor code
         let _input_handle = input::spawn(Arc::clone(&event_tx));
         for received in event_rx {
@@ -85,7 +104,12 @@ fn main() -> Result<()> {
     if support_mouse {
         stdout().execute(EnableMouseCapture)?;
     }
-    let mut terminal = ratatui::init();
+    let mut terminal = ratatui::try_init().inspect_err(|_| {
+        if support_mouse {
+            // Already failing; the original error is the one to report.
+            let _ = stdout().execute(DisableMouseCapture);
+        }
+    })?;
     terminal.clear()?;
     // Start reading input only after clear(): it asks the terminal for the
     // cursor position, and a running input thread blocks the reply.

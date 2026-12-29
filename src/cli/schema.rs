@@ -7,6 +7,8 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::cli::error::AppError;
+use crate::cli::output::Format;
 use crate::cli::{DOCS_URL, MAINTAINER, TOOL, VERSION, WEBSITE};
 
 struct Param {
@@ -200,25 +202,31 @@ const COMMANDS: &[Spec] = &[
     },
     Spec {
         name: "schema",
-        summary: "Print this JSON Schema of the CLI.",
+        summary: "Print this JSON Schema of the CLI, or of one command.",
         kind: "meta",
-        params: &[],
-        example: "wiremix schema",
+        params: &[Param {
+            name: "command",
+            ty: "string",
+            required: false,
+            description: "Limit to one command, such as \"node list\".",
+        }],
+        example: "wiremix schema node list --json",
     },
     Spec {
         name: "describe",
         summary: "Print a capability manifest of the CLI.",
         kind: "meta",
         params: &[],
-        example: "wiremix describe",
+        example: "wiremix describe --json",
     },
 ];
 
 const GLOBAL_FLAGS: &[(&str, &str)] = &[
     ("--json", "Alias for --format json."),
     (
-        "--format <json|jsonl|explore>",
-        "Output format (explore = TUI).",
+        "--format <json|jsonl|yaml|csv|explore>",
+        "Output format (explore = TUI). `schema` also accepts anthropic, \
+         openai, gemini and mcp.",
     ),
     (
         "--fields <a,b,...>",
@@ -228,7 +236,7 @@ const GLOBAL_FLAGS: &[(&str, &str)] = &[
         "--dry-run",
         "Emit the action plan as JSON; make no changes.",
     ),
-    ("--verbose", "Diagnostic output to stderr."),
+    ("--verbose / -v", "Diagnostic output to stderr."),
     ("--quiet / -q", "Suppress non-error stderr."),
     (
         "--color <never|always|auto>",
@@ -254,7 +262,7 @@ fn exit_codes() -> Value {
     })
 }
 
-fn params_schema(params: &[Param]) -> (Value, Vec<&'static str>) {
+fn params_schema(params: &[Param]) -> (Map<String, Value>, Vec<&'static str>) {
     let mut properties = Map::new();
     let mut required = Vec::new();
     for param in params {
@@ -266,7 +274,7 @@ fn params_schema(params: &[Param]) -> (Value, Vec<&'static str>) {
             required.push(param.name);
         }
     }
-    (Value::Object(properties), required)
+    (properties, required)
 }
 
 /// The `wiremix schema` document: a JSON Schema (Draft 2020-12) whose `oneOf`
@@ -277,17 +285,16 @@ pub fn schema() -> Value {
     let branches: Vec<Value> = COMMANDS
         .iter()
         .map(|spec| {
-            let (mut properties, mut required) = {
-                let (props, req) = params_schema(spec.params);
-                let map = match props {
-                    Value::Object(map) => map,
-                    _ => Map::new(),
-                };
-                (map, req.into_iter().map(String::from).collect::<Vec<_>>())
-            };
+            let (mut properties, mut required) = params_schema(spec.params);
+            // `schema` has a parameter of its own called `command`.
+            if spec.name == "schema" {
+                if let Some(param) = properties.remove("command") {
+                    properties.insert("target_command".to_string(), param);
+                }
+            }
             properties
                 .insert("command".to_string(), json!({ "const": spec.name }));
-            required.insert(0, "command".to_string());
+            required.insert(0, "command");
             json!({
                 "title": spec.name,
                 "description": spec.summary,
@@ -309,6 +316,147 @@ pub fn schema() -> Value {
         "properties": { "command": { "enum": names } },
         "oneOf": branches,
         "x-exit-codes": exit_codes(),
+        "x-diagnostic-codes": diagnostic_codes(),
+    })
+}
+
+/// Codes used in `diagnostic.code` on stderr.
+fn diagnostic_codes() -> Value {
+    json!({
+        "TUI_FALLBACK": "the TUI cannot run here; JSON was printed instead",
+        "UNKNOWN_FIELD": "a --fields name matches no record",
+        "OUTPUT_MODE": "the output mode in use (--verbose)",
+    })
+}
+
+/// The output of `wiremix schema`, limited to `command` unless it is empty.
+///
+/// # Errors
+///
+/// Returns a not-found error if `command` does not name a command.
+pub fn render(
+    command: &str,
+    format: Option<Format>,
+) -> Result<Value, AppError> {
+    let specs: Vec<&Spec> = COMMANDS
+        .iter()
+        .filter(|spec| command.is_empty() || spec.name == command)
+        .collect();
+    if specs.is_empty() {
+        return Err(AppError::not_found(format!(
+            "no command named {command:?}"
+        ))
+        .with_hint("wiremix describe"));
+    }
+    let tools = |tool: fn(&Spec) -> Value| -> Vec<Value> {
+        specs.iter().map(|spec| tool(spec)).collect()
+    };
+    Ok(match format {
+        Some(Format::Anthropic) => json!(tools(|spec| json!({
+            "name": tool_name(spec),
+            "description": spec.summary,
+            "input_schema": input_schema(spec),
+        }))),
+        Some(Format::Mcp) => json!({ "tools": tools(|spec| json!({
+            "name": tool_name(spec),
+            "description": spec.summary,
+            "inputSchema": input_schema(spec),
+        })) }),
+        Some(Format::Openai) => json!(tools(openai_tool)),
+        Some(Format::Gemini) => json!({
+            "function_declarations": tools(gemini_tool),
+        }),
+        _ if command.is_empty() => schema(),
+        _ => {
+            let mut one = input_schema(specs[0]);
+            one["$schema"] =
+                json!("https://json-schema.org/draft/2020-12/schema");
+            one["title"] = json!(specs[0].name);
+            one["description"] = json!(specs[0].summary);
+            one
+        }
+    })
+}
+
+/// `node list` as a tool name: `wiremix_node_list`.
+fn tool_name(spec: &Spec) -> String {
+    format!("{TOOL}_{}", spec.name.replace([' ', '-'], "_"))
+}
+
+fn input_schema(spec: &Spec) -> Value {
+    let (properties, required) = params_schema(spec.params);
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false,
+    })
+}
+
+/// OpenAI strict mode has no optional parameters: every one is required, and
+/// those that may be left out accept null.
+fn openai_tool(spec: &Spec) -> Value {
+    let mut parameters = input_schema(spec);
+    for param in spec.params.iter().filter(|param| !param.required) {
+        parameters["properties"][param.name]["type"] =
+            json!([param.ty, "null"]);
+    }
+    let names: Vec<&str> = spec.params.iter().map(|p| p.name).collect();
+    parameters["required"] = json!(names);
+    json!({
+        "type": "function",
+        "function": {
+            "name": tool_name(spec),
+            "description": spec.summary,
+            "parameters": parameters,
+            "strict": true,
+        }
+    })
+}
+
+/// Gemini wants uppercase type names and has no `additionalProperties`.
+fn gemini_tool(spec: &Spec) -> Value {
+    let (mut properties, required) = params_schema(spec.params);
+    for param in spec.params {
+        properties[param.name]["type"] = json!(param.ty.to_uppercase());
+    }
+    json!({
+        "name": tool_name(spec),
+        "description": spec.summary,
+        "parameters": {
+            "type": "OBJECT",
+            "properties": properties,
+            "required": required,
+        }
+    })
+}
+
+/// Two runnable invocations of a command, at least one in a machine format.
+fn examples(spec: &Spec) -> [String; 2] {
+    let second = if spec.name == "schema" {
+        String::from("wiremix schema --format openai")
+    } else if spec.kind == "write" {
+        format!("{} --dry-run --json", spec.example)
+    } else {
+        spec.example.replace("--json", "--format yaml")
+    };
+    [spec.example.to_string(), second]
+}
+
+/// Add examples and the attribution footer to the help of every subcommand.
+pub fn with_examples(command: clap::Command) -> clap::Command {
+    COMMANDS.iter().fold(command, |command, spec| {
+        let [first, second] = examples(spec);
+        let help = format!(
+            "Examples:\n  {first}\n  {second}\n\nMaintained by \
+             {MAINTAINER}\n{WEBSITE}"
+        );
+        match spec.name.split_once(' ') {
+            Some((noun, verb)) => command.mut_subcommand(noun, |noun| {
+                noun.mut_subcommand(verb, |verb| verb.after_help(help))
+            }),
+            None => command.mut_subcommand(spec.name, |c| c.after_help(help)),
+        }
     })
 }
 
@@ -353,6 +501,51 @@ pub fn describe() -> Value {
         "summary": "Dual-mode (TUI + agent-native CLI) mixer for PipeWire.",
         "global_flags": global_flags,
         "exit_codes": exit_codes(),
+        "diagnostic_codes": diagnostic_codes(),
         "commands": commands,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::usage;
+
+    #[test]
+    fn every_example_parses() {
+        for example in COMMANDS.iter().flat_map(examples) {
+            let args = example.split_whitespace();
+            let result = usage::command().try_get_matches_from(args);
+            assert!(result.is_ok(), "{example}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn openai_tools_are_strict() {
+        let tools = render("", Some(Format::Openai)).unwrap();
+        for tool in tools.as_array().unwrap() {
+            let parameters = &tool["function"]["parameters"];
+            assert_eq!(
+                parameters["required"].as_array().unwrap().len(),
+                parameters["properties"].as_object().unwrap().len()
+            );
+            assert_eq!(parameters["additionalProperties"], json!(false));
+        }
+        let tool = render("node get", Some(Format::Openai)).unwrap();
+        let id = &tool[0]["function"]["parameters"]["properties"]["id"];
+        assert_eq!(id["type"], json!(["integer", "null"]));
+    }
+
+    #[test]
+    fn gemini_types_are_uppercase() {
+        let value = render("node get", Some(Format::Gemini)).unwrap();
+        let tool = &value["function_declarations"][0];
+        assert_eq!(tool["name"], "wiremix_node_get");
+        assert_eq!(tool["parameters"]["properties"]["id"]["type"], "INTEGER");
+    }
+
+    #[test]
+    fn unknown_command_is_not_found() {
+        assert!(render("node bogus", None).is_err());
+    }
 }

@@ -39,6 +39,7 @@ pub enum ErrorCode {
     Conflict,
     Unavailable,
     Timeout,
+    Config,
     Internal,
 }
 
@@ -52,7 +53,25 @@ impl ErrorCode {
             ErrorCode::Conflict => ExitCode::Conflict,
             ErrorCode::Unavailable
             | ErrorCode::Timeout
+            | ErrorCode::Config
             | ErrorCode::Internal => ExitCode::Failure,
+        }
+    }
+
+    /// A runnable command that helps with this class of error, used unless
+    /// the error supplies a better one.
+    fn default_hint(self) -> &'static str {
+        match self {
+            ErrorCode::Usage => "wiremix --help",
+            ErrorCode::NotFound
+            | ErrorCode::Permission
+            | ErrorCode::Conflict => "wiremix node list --json",
+            ErrorCode::Unavailable | ErrorCode::Timeout => {
+                "systemctl --user status pipewire"
+            }
+            // An empty configuration file means built-in defaults.
+            ErrorCode::Config => "wiremix --config /dev/null server info",
+            ErrorCode::Internal => "wiremix describe",
         }
     }
 }
@@ -69,7 +88,7 @@ pub struct AppError {
     pub message: String,
     /// A runnable next command (tips-thinking). Never a sentence about a
     /// command — the actual command an agent can execute.
-    pub hint: Option<String>,
+    pub hint: String,
 }
 
 impl AppError {
@@ -77,13 +96,13 @@ impl AppError {
         Self {
             code,
             message: message.into(),
-            hint: None,
+            hint: String::from(code.default_hint()),
         }
     }
 
-    /// Attach a runnable hint command.
+    /// Replace the default hint with a more specific runnable command.
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
+        self.hint = hint.into();
         self
     }
 
@@ -106,11 +125,7 @@ impl AppError {
 
 impl fmt::Display for AppError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.message)?;
-        if let Some(hint) = &self.hint {
-            write!(f, "\nhint: {hint}")?;
-        }
-        Ok(())
+        write!(f, "{}\nhint: {}", self.message, self.hint)
     }
 }
 

@@ -9,12 +9,15 @@
 //! [`View`], so CLI and TUI agree on volume, routing, mute,
 //! and defaults.
 
+pub mod diagnostic;
 pub mod dto;
 pub mod envelope;
 pub mod error;
 pub mod oneshot;
 pub mod output;
+pub mod render;
 pub mod schema;
+pub mod usage;
 
 use std::io::Write;
 use std::str::FromStr;
@@ -27,6 +30,7 @@ use crate::device_kind::DeviceKind;
 use crate::view::{Target, View, VolumeAdjustment};
 use crate::wirehose::{media_class, ObjectId};
 
+use diagnostic::Reporter;
 use error::{AppError, ErrorCode, ExitCode};
 use oneshot::Connection;
 use output::{Mode, Resolved};
@@ -53,7 +57,7 @@ pub struct GlobalArgs {
     pub format: Option<output::Format>,
 
     /// Restrict output records to these fields (comma-separated).
-    #[clap(long, global = true, value_delimiter = ',', value_name = "FIELDS")]
+    #[clap(long, global = true, value_delimiter = ',', value_name = "FIELDS", value_parser = output::parse_text)]
     pub fields: Option<Vec<String>>,
 
     /// Emit the action plan as JSON and make no changes.
@@ -61,10 +65,10 @@ pub struct GlobalArgs {
     pub dry_run: bool,
 
     /// Diagnostic output to stderr.
-    #[clap(long, global = true)]
+    #[clap(short = 'v', long, global = true)]
     pub verbose: bool,
 
-    /// Suppress non-error stderr.
+    /// Suppress non-error stderr (cannot be combined with --verbose).
     #[clap(short = 'q', long, global = true)]
     pub quiet: bool,
 
@@ -111,8 +115,12 @@ pub enum Command {
     /// Show server/session summary.
     #[clap(subcommand)]
     Server(ServerCmd),
-    /// Print the JSON Schema of the CLI.
-    Schema,
+    /// Print the JSON Schema of the CLI, or of one command.
+    Schema {
+        /// Limit the output to one command, such as `node list`.
+        #[clap(num_args = 0..=2, value_name = "COMMAND")]
+        command: Vec<String>,
+    },
     /// Print a capability manifest of the CLI.
     Describe,
 }
@@ -126,7 +134,7 @@ pub struct NodeTarget {
     pub id: Option<ObjectId>,
     /// Match by name (case-insensitive substring of name/title), or a token
     /// `@DEFAULT_SINK@` / `@DEFAULT_SOURCE@`.
-    #[clap(long, value_name = "NAME")]
+    #[clap(long, value_name = "NAME", value_parser = output::parse_text)]
     pub name: Option<String>,
 }
 
@@ -138,7 +146,7 @@ pub struct DeviceTarget {
     #[clap(value_name = "ID")]
     pub id: Option<ObjectId>,
     /// Match by name (case-insensitive substring of the device title).
-    #[clap(long, value_name = "NAME")]
+    #[clap(long, value_name = "NAME", value_parser = output::parse_text)]
     pub name: Option<String>,
 }
 
@@ -154,7 +162,7 @@ type SplitTarget<T> = (Option<ObjectId>, Option<String>, T);
 pub struct TargetValues {
     /// Match by name instead of id (case-insensitive substring). Nodes also
     /// accept the tokens `@DEFAULT_SINK@` / `@DEFAULT_SOURCE@`.
-    #[clap(long, value_name = "NAME")]
+    #[clap(long, value_name = "NAME", value_parser = output::parse_text)]
     pub name: Option<String>,
     /// The PipeWire object id (omit it with `--name`), then the value(s).
     #[clap(
@@ -300,7 +308,7 @@ pub enum MetadataCmd {
     List,
     /// Show one metadata object by name (default: "default").
     Get {
-        #[clap(long, default_value = "default")]
+        #[clap(long, default_value = "default", value_parser = output::parse_text)]
         name: String,
     },
 }
@@ -315,28 +323,103 @@ pub enum ServerCmd {
 /// connection is dropped (cleanly shutting down its thread) before returning.
 pub fn run(command: Command, global: &GlobalArgs, config: Config) -> ExitCode {
     let command_str = command_label(&command);
+    let (mode, fallback) = match output::resolve(global.json, global.format) {
+        Resolved::Output(mode) => (mode, None),
+        Resolved::Tui => match output::tui_blocker(true) {
+            Some(reason) => (Mode::Json, Some(reason)),
+            None => {
+                let err = AppError::usage(
+                    "`--format explore` is the interactive TUI and \
+                         cannot be combined with a subcommand",
+                )
+                .with_hint("wiremix");
+                return Reporter::new(Mode::Human, &command_str, global)
+                    .error(&err);
+            }
+        },
+    };
 
-    let resolved = output::resolve(global.json, global.format);
-    let mode = match resolved {
+    let reporter = Reporter::new(mode, &command_str, global);
+    if let Some(reason) = fallback {
+        warn_no_tui(&reporter, reason);
+    }
+    reporter.info("OUTPUT_MODE", &format!("output mode is `{mode:?}`"));
+
+    match dispatch(command, global, &config, &command_str) {
+        Ok(value) => emit_ok(value, &reporter, global),
+        Err(err) => reporter.error(&err),
+    }
+}
+
+fn warn_no_tui(reporter: &Reporter, reason: &str) {
+    reporter.warn(
+        "TUI_FALLBACK",
+        &format!(
+            "the interactive TUI is unavailable because {reason}; showing \
+             `{}` as JSON",
+            reporter.command
+        ),
+        &format!("{} --json", reporter.command),
+    );
+}
+
+/// Decide what to run when no subcommand was given: `None` for the TUI, or a
+/// command and its flags when a data format was requested or the TUI cannot
+/// run here.
+pub fn default_command(global: &GlobalArgs) -> Option<(Command, GlobalArgs)> {
+    let command = Command::Node(NodeCmd::List);
+    let explore = global.format == Some(output::Format::Explore);
+    if global.json || (global.format.is_some() && !explore) {
+        return Some((command, global.clone()));
+    }
+    let reason = output::tui_blocker(explore)?;
+    let label = command_label(&command);
+    warn_no_tui(&Reporter::new(Mode::Json, &label, global), reason);
+    let global = GlobalArgs {
+        json: true,
+        format: None,
+        ..global.clone()
+    };
+    Some((command, global))
+}
+
+/// Check flag combinations that clap cannot see when the flags are given on
+/// both sides of a subcommand.
+///
+/// # Errors
+///
+/// Returns a usage error naming the conflicting flags.
+pub fn check_flags(
+    global: &GlobalArgs,
+    command: Option<&Command>,
+) -> Result<(), AppError> {
+    if global.verbose && global.quiet {
+        return Err(AppError::usage(
+            "`--verbose` and `--quiet` cannot be used together",
+        ));
+    }
+    let schema_only = global.format.is_some_and(|f| f.is_schema_only());
+    if schema_only && !matches!(command, Some(Command::Schema { .. })) {
+        return Err(AppError::usage(
+            "this `--format` value only works with `wiremix schema`",
+        )
+        .with_hint("wiremix schema --help"));
+    }
+    Ok(())
+}
+
+/// Report an error that happened before a command could run.
+pub fn fail(
+    err: &AppError,
+    global: &GlobalArgs,
+    command: Option<&Command>,
+) -> ExitCode {
+    let mode = match output::resolve(global.json, global.format) {
         Resolved::Output(mode) => mode,
-        // explore + a subcommand is a misuse; report it in a sensible mode.
-        Resolved::Tui if global.json => Mode::Json,
         Resolved::Tui => Mode::Human,
     };
-
-    let result = match resolved {
-        Resolved::Tui => Err(AppError::usage(
-            "`--format explore` is the interactive TUI and cannot be combined \
-             with a subcommand",
-        )
-        .with_hint("wiremix")),
-        Resolved::Output(_) => dispatch(command, global, &config, &command_str),
-    };
-
-    match result {
-        Ok(value) => emit_ok(value, mode, global),
-        Err(err) => emit_error(&err, mode, &command_str),
-    }
+    let label = command.map_or_else(|| String::from(TOOL), command_label);
+    Reporter::new(mode, &label, global).error(err)
 }
 
 fn command_label(command: &Command) -> String {
@@ -360,7 +443,7 @@ fn command_label(command: &Command) -> String {
             MetadataCmd::Get { .. } => "metadata get",
         },
         Command::Server(ServerCmd::Info) => "server info",
-        Command::Schema => "schema",
+        Command::Schema { .. } => "schema",
         Command::Describe => "describe",
     };
     format!("wiremix {verb}")
@@ -373,7 +456,9 @@ fn dispatch(
     command_str: &str,
 ) -> Result<Value, AppError> {
     match command {
-        Command::Schema => Ok(schema::schema()),
+        Command::Schema { command } => {
+            schema::render(&command.join(" "), global.format)
+        }
         Command::Describe => Ok(schema::describe()),
         Command::Node(cmd) => node(cmd, global, config, command_str),
         Command::Device(cmd) => device(cmd, global, config, command_str),
@@ -416,6 +501,10 @@ fn node(
                 .map_err(|e| e.with_hint("wiremix node set-volume --help"))?;
             require_finite("percent", &percent)
                 .map_err(|e| e.with_hint("wiremix node set-volume --help"))?;
+            if percent.iter().any(|&p| p < 0.0) {
+                return Err(AppError::usage("percent must not be negative")
+                    .with_hint("wiremix node set-volume --help"));
+            }
             let target = NodeTarget { id, name };
             if global.dry_run {
                 return dry_run(
@@ -816,7 +905,10 @@ fn set_volume(
                 ErrorCode::Conflict,
                 format!("volume exceeds max-volume-percent {max}"),
             )
-            .with_hint("pass a lower value or raise max_volume_percent"));
+            .with_hint(format!(
+                "wiremix node set-volume {} {max}",
+                u32::from(id)
+            )));
         }
     }
 
@@ -941,66 +1033,104 @@ fn dry_run(command: &str, plan: Value) -> Result<Value, AppError> {
     respond(command, json!({ "dry_run": true, "plan": plan }), false)
 }
 
-fn emit_ok(mut value: Value, mode: Mode, global: &GlobalArgs) -> ExitCode {
-    if let Some(fields) = &global.fields {
-        if let Some(data) = value.get_mut("data") {
-            output::project_fields(data, fields);
-        }
+/// Columns shown in a terminal table. Machine formats carry every field.
+fn table_columns(command: &str) -> &'static [&'static str] {
+    match command {
+        "wiremix node list" => &[
+            "id",
+            "kind",
+            "title",
+            "volume_percent",
+            "muted",
+            "is_default_sink",
+            "is_default_source",
+        ],
+        "wiremix device list" => &["id", "title", "active_profile"],
+        "wiremix link list" => &["id", "output_id", "input_id"],
+        _ => &["id", "name"],
     }
-
-    let terminator = if global.print0 { '\0' } else { '\n' };
-    let mut stdout = std::io::stdout();
-    match mode {
-        Mode::Json => {
-            let _ = write!(stdout, "{}{terminator}", compact(&value));
-        }
-        Mode::Human => {
-            let pretty = serde_json::to_string_pretty(&value)
-                .unwrap_or_else(|_| compact(&value));
-            let _ = write!(stdout, "{pretty}{terminator}");
-        }
-        Mode::Jsonl => match value.get("data") {
-            Some(Value::Array(items)) => {
-                for item in items {
-                    let _ = write!(stdout, "{}{terminator}", compact(item));
-                }
-            }
-            Some(other) => {
-                let _ = write!(stdout, "{}{terminator}", compact(other));
-            }
-            None => {
-                let _ = write!(stdout, "{}{terminator}", compact(&value));
-            }
-        },
-    }
-    let _ = stdout.flush();
-    ExitCode::Success
 }
 
-fn emit_error(err: &AppError, mode: Mode, command: &str) -> ExitCode {
-    match mode {
-        Mode::Human => {
-            eprintln!("error: {}", err.message);
-            if let Some(hint) = &err.hint {
-                eprintln!("hint: {hint}");
-            }
-        }
-        Mode::Json | Mode::Jsonl => {
-            let object = json!({
-                "error": {
-                    "code": err.code,
-                    "exit_code": err.exit_code().code(),
-                    "message": err.message,
-                    "hint": err.hint,
-                    "timestamp": envelope::now(),
-                    "command": command,
-                    "docs_url": DOCS_URL,
-                }
-            });
-            eprintln!("{}", compact(&object));
+/// Warn about `--fields` names that no record has, which would otherwise
+/// just be missing from the output.
+fn check_fields(data: &Value, fields: &[String], reporter: &Reporter) {
+    let records = match data {
+        Value::Array(items) => items.as_slice(),
+        other => std::slice::from_ref(other),
+    };
+    if records.is_empty() {
+        return;
+    }
+    for field in fields {
+        if records.iter().all(|record| record.get(field).is_none()) {
+            reporter.warn(
+                "UNKNOWN_FIELD",
+                &format!("no record has a field named `{field}`"),
+                &format!("{} --json", reporter.command),
+            );
         }
     }
-    err.exit_code()
+}
+
+fn emit_ok(
+    mut value: Value,
+    reporter: &Reporter,
+    global: &GlobalArgs,
+) -> ExitCode {
+    let fields = global.fields.as_deref();
+    if let (Some(fields), Some(data)) = (fields, value.get_mut("data")) {
+        check_fields(data, fields, reporter);
+        output::project_fields(data, fields);
+    }
+
+    // `schema` and `describe` are documents without an envelope.
+    let data = value.get("data").unwrap_or(&value);
+    let text = match reporter.mode {
+        Mode::Json => compact(&value),
+        Mode::Yaml => render::yaml(&value),
+        Mode::Csv => {
+            if let (Some(metadata), false) =
+                (value.get("metadata"), global.quiet)
+            {
+                eprintln!("{}", json!({ "metadata": metadata }));
+            }
+            render::csv(data, fields)
+        }
+        Mode::Jsonl => match data {
+            Value::Array(items) => {
+                let separator = if global.print0 { "\0" } else { "\n" };
+                let lines: Vec<String> = items.iter().map(compact).collect();
+                lines.join(separator)
+            }
+            other => compact(other),
+        },
+        // JSON Schema is only meaningful as JSON.
+        Mode::Human if data.get("$schema").is_some() => {
+            serde_json::to_string_pretty(data).unwrap_or_else(|_| compact(data))
+        }
+        Mode::Human => match data {
+            Value::Array(items) => match fields {
+                Some(fields) => {
+                    let columns: Vec<&str> =
+                        fields.iter().map(String::as_str).collect();
+                    render::table(items, &columns)
+                }
+                None => render::table(items, table_columns(reporter.command)),
+            },
+            other => render::fields(other),
+        },
+    };
+
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    let empty = text.is_empty() && reporter.mode == Mode::Jsonl;
+    if !empty {
+        let terminator = if global.print0 { '\0' } else { '\n' };
+        // A closed stdout is the only likely failure, as with `| head`.
+        let mut stdout = std::io::stdout();
+        let _ = write!(stdout, "{text}{terminator}");
+        let _ = stdout.flush();
+    }
+    ExitCode::Success
 }
 
 fn compact(value: &Value) -> String {

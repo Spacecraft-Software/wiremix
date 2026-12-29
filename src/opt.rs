@@ -47,7 +47,13 @@ pub struct Opt {
     pub config: Option<PathBuf>,
 
     /// The name of the remote to connect to
-    #[clap(short, long, value_name = "NAME", global = true)]
+    #[clap(
+        short,
+        long,
+        value_name = "NAME",
+        global = true,
+        value_parser = crate::cli::output::parse_text,
+    )]
     pub remote: Option<String>,
 
     /// Target frames per second (or 0 for unlimited)
@@ -58,7 +64,8 @@ pub struct Opt {
     #[clap(short = 's', long, value_name = "NAME")]
     pub char_set: Option<String>,
 
-    /// Theme to use [built-in themes: default, nocolor, plain]
+    /// Theme to use [built-in themes: steelbore, default, nocolor,
+    /// plain]
     #[clap(short, long, value_name = "NAME")]
     pub theme: Option<String>,
 
@@ -76,7 +83,6 @@ pub struct Opt {
 
     /// Initial tab view
     #[clap(
-        short = 'v',
         long,
         value_enum,
         value_parser = clap::value_parser!(TabKind),

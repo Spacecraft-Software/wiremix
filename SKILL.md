@@ -19,7 +19,8 @@ scripts get a self-documenting noun-verb CLI with stable JSON output.
 - `wiremix` (TTY) → interactive TUI. `wiremix --format explore` forces it.
 - `wiremix <noun> <verb> [--json]` → one-shot machine command.
 - Output auto-detects: piped / `--json` / `AI_AGENT|AGENT|CI` set → JSON;
-  TTY → human. stdout = data only; errors are structured JSON on stderr with a
+  TTY → tables. `--format` also takes `yaml`, `csv` and `jsonl`. stdout = data
+  only; errors are structured JSON on stderr with a
   runnable `hint`. Exit codes: 0 ok, 1 general, 2 usage, 3 not-found,
   4 permission, 5 conflict.
 
@@ -38,7 +39,7 @@ scripts get a self-documenting noun-verb CLI with stable JSON output.
 | `link list` | read | PipeWire links (connections) |
 | `metadata list` / `metadata get [--name default]` | read | Metadata (e.g. defaults) |
 | `server info` | read | Default sink/source, object counts, remote |
-| `schema` / `describe` | meta | JSON Schema (Draft 2020-12) / capability manifest |
+| `schema [command]` / `describe` | meta | JSON Schema (Draft 2020-12) / capability manifest |
 
 Wherever a command takes `<id>`, `--name <name>` works instead: a
 case-insensitive part of the name, or `@DEFAULT_SINK@` / `@DEFAULT_SOURCE@` for
@@ -48,7 +49,8 @@ Every write supports `--dry-run` (emits the action plan as JSON, no side
 effects). Global flags: `--json`, `--format`, `--fields`, `--color`,
 `--no-color`, `--quiet`, `--verbose`, `--absolute-time`, `--print0`,
 `--yes/--force`. Get the authoritative, machine-readable contract from
-`wiremix schema`.
+`wiremix schema`; `--format anthropic|openai|gemini|mcp` turns it into tool
+definitions.
 
 ## Notes for agents
 

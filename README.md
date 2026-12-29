@@ -58,9 +58,9 @@ Then install wiremix with `cargo install wiremix`
 ## Command-line Options
 
 ```
-PipeWire mixer
+Dual-mode (TUI + agent-native CLI) mixer for PipeWire
 
-Usage: wiremix [OPTIONS]
+Usage: wiremix [OPTIONS] [COMMAND]
 
 Options:
   -c, --config <FILE>
@@ -72,14 +72,14 @@ Options:
   -s, --char-set <NAME>
           Character set to use [built-in sets: default, compat, extracompat]
   -t, --theme <NAME>
-          Theme to use [built-in themes: default, nocolor, plain]
+          Theme to use [built-in themes: steelbore, default, nocolor, plain]
   -p, --peaks <PEAKS>
           Audio peak meters [possible values: off, mono, auto]
       --no-mouse
           Disable mouse support
       --mouse
           Enable mouse support
-  -v, --tab <TAB>
+      --tab <TAB>
           Initial tab view [possible values: playback, recording, output, input,
           configuration]
   -T, --tabs <TABS>...
@@ -103,6 +103,8 @@ Options:
 ```
 
 Command-line options override corresponding settings in the configuration file.
+These are the TUI options; see [Machine-readable CLI](#machine-readable-cli) for
+the subcommands and their flags.
 
 ## Input Bindings
 
@@ -333,9 +335,9 @@ templates = [ "{node:media.name}" ]
 ## Machine-readable CLI
 
 In addition to the TUI, wiremix exposes a noun-verb CLI for scripts and AI
-agents. Output mode is auto-detected (TTY → human; piped, `--json`, or
+agents. Output mode is auto-detected (TTY → tables; piped, `--json`, or
 `AI_AGENT`/`AGENT`/`CI` set → JSON), or forced with `--format
-json|jsonl|explore` (`explore` is the TUI). stdout carries data only;
+json|jsonl|yaml|csv|explore` (`explore` is the TUI). stdout carries data only;
 diagnostics and structured errors go to stderr; timestamps are ISO 8601 UTC.
 
 ```sh
@@ -347,7 +349,9 @@ wiremix node balance <id> -0.3      # shift balance to the left
 wiremix node mute <id> --toggle
 wiremix device list --json
 wiremix server info --json          # default sink/source, counts, remote
+wiremix node list --format csv      # also: yaml, jsonl
 wiremix schema                      # JSON Schema of the whole CLI
+wiremix schema --format openai      # tool definitions: anthropic, openai, gemini, mcp
 wiremix describe                    # capability manifest
 ```
 
