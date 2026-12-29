@@ -25,6 +25,7 @@ use std::str::FromStr;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::config::system_theme::Choice;
 use crate::config::Config;
 use crate::device_kind::DeviceKind;
 use crate::view::{Target, View, VolumeAdjustment};
@@ -72,7 +73,7 @@ pub struct GlobalArgs {
     #[clap(short = 'q', long, global = true)]
     pub quiet: bool,
 
-    /// When to use color (output is plain text; accepted for compatibility).
+    /// When to color messages and the TUI.
     #[clap(long, global = true, value_enum, value_name = "WHEN")]
     pub color: Option<output::ColorWhen>,
 
@@ -333,22 +334,44 @@ pub fn run(command: Command, global: &GlobalArgs, config: Config) -> ExitCode {
                          cannot be combined with a subcommand",
                 )
                 .with_hint("wiremix");
-                return Reporter::new(Mode::Human, &command_str, global)
+                return Reporter::new(Mode::Human, &command_str, global, None)
                     .error(&err);
             }
         },
     };
 
-    let reporter = Reporter::new(mode, &command_str, global);
+    let reporter =
+        Reporter::new(mode, &command_str, global, Some(&config.theme_choice));
     if let Some(reason) = fallback {
         warn_no_tui(&reporter, reason);
     }
     reporter.info("OUTPUT_MODE", &format!("output mode is `{mode:?}`"));
+    report_theme(&reporter, &config.theme_choice);
 
     match dispatch(command, global, &config, &command_str) {
         Ok(value) => emit_ok(value, &reporter, global),
         Err(err) => reporter.error(&err),
     }
+}
+
+/// Say which theme is in use and which declarations were unusable.
+pub fn report_theme(reporter: &Reporter, theme: &Choice) {
+    // The theme does not affect machine-readable output.
+    if reporter.mode == Mode::Human {
+        for warning in &theme.warnings {
+            reporter.warn("THEME_IGNORED", warning, "wiremix describe --json");
+        }
+    }
+    for note in &theme.notes {
+        reporter.info("THEME", note);
+    }
+    reporter.info(
+        "THEME",
+        &format!(
+            "theme is `{}`, from {}, variant `{:?}`",
+            theme.name, theme.source, theme.overlay
+        ),
+    );
 }
 
 fn warn_no_tui(reporter: &Reporter, reason: &str) {
@@ -374,7 +397,7 @@ pub fn default_command(global: &GlobalArgs) -> Option<(Command, GlobalArgs)> {
     }
     let reason = output::tui_blocker(explore)?;
     let label = command_label(&command);
-    warn_no_tui(&Reporter::new(Mode::Json, &label, global), reason);
+    warn_no_tui(&Reporter::new(Mode::Json, &label, global, None), reason);
     let global = GlobalArgs {
         json: true,
         format: None,
@@ -419,7 +442,7 @@ pub fn fail(
         Resolved::Tui => Mode::Human,
     };
     let label = command.map_or_else(|| String::from(TOOL), command_label);
-    Reporter::new(mode, &label, global).error(err)
+    Reporter::new(mode, &label, global, None).error(err)
 }
 
 fn command_label(command: &Command) -> String {

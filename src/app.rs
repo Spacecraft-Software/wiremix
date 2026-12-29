@@ -21,7 +21,7 @@ use ratatui::{
     layout::Flex,
     prelude::{Buffer, Constraint, Direction, Layout, Position, Rect},
     text::{Line, Span},
-    widgets::{Clear, StatefulWidget, Widget},
+    widgets::{Block, Clear, StatefulWidget, Widget},
     DefaultTerminal, Frame,
 };
 
@@ -314,6 +314,8 @@ impl<'a> App<'a> {
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         // Wait until we've received all initial data from PipeWire
         let _ = terminal.draw(|frame| {
+            let base = self.config.theme.base;
+            frame.render_widget(Block::new().style(base), frame.area());
             frame.render_widget(Line::from("Initializing..."), frame.area());
         });
         while !self.exit && !self.is_ready {
@@ -834,6 +836,8 @@ impl<'a> StatefulWidget for AppWidget<'a, '_> {
     type State = AppWidgetState<'a>;
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        buf.set_style(area, self.config.theme.base);
+
         let layout = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -941,6 +945,7 @@ impl<'a> StatefulWidget for AppWidget<'a, '_> {
                 .areas(help_area);
 
             Clear.render(help_area, buf);
+            buf.set_style(help_area, self.config.theme.base);
 
             HelpWidget {
                 config: self.config,
@@ -976,6 +981,7 @@ mod tests {
             peaks: Default::default(),
             char_set: Default::default(),
             theme: Default::default(),
+            theme_choice: Default::default(),
             max_volume_percent: Default::default(),
             enforce_max_volume: Default::default(),
             keybindings: Default::default(),
@@ -1071,6 +1077,7 @@ mod tests {
             peaks: Default::default(),
             char_set: Default::default(),
             theme: Default::default(),
+            theme_choice: Default::default(),
             max_volume_percent: Default::default(),
             enforce_max_volume: Default::default(),
             keybindings,

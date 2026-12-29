@@ -105,6 +105,13 @@ wins):
 @env{AI_AGENT} and @env{AGENT} count when set to any non-empty value; @env{CI}
 does not count when it is @samp{0} or @samp{false}.
 
+In a terminal, messages on @code{stderr} are colored to match the theme.
+@option{--color} (@code{never}, @code{always} or @code{auto}) and
+@option{--no-color} control this, followed by the @env{FORCE_COLOR},
+@env{NO_COLOR} and @env{CLICOLOR} variables. Turning color off also applies to
+the TUI, except when you select a high-contrast or similar variant by name.
+Machine-readable output is never colored.
+
 @option{--format explore} selects the TUI explicitly. The TUI does @emph{not}
 start in an agent environment, when @code{stdout} is not a terminal, or when
 @env{TERM} is @samp{dumb}. Without a subcommand, wiremix then prints a warning
@@ -329,11 +336,18 @@ the canonical reference for every option and default. It documents:
 Every action can be bound to keys; both CUA-style and @code{hjkl}/Vim-style
 navigation are supported.
 @item Themes
-Colors and attributes for each UI element. Four themes are built in:
-@code{default}, @code{nocolor}, @code{plain}, and @code{steelbore} --- the
-Spacecraft Software house theme, which uses the Void Navy / Molten Amber palette
-over a Void Navy background. Select one with @code{theme = "steelbore"} or
-@option{-t steelbore}.
+Colors and attributes for each UI element. The default is @code{steelbore}. It
+is one of a family of palettes, which also has light and high-contrast versions
+and versions for color-vision deficiency. @code{steelbore-classic} is the look
+of earlier versions, and @code{default}, @code{nocolor} and @code{plain} come
+from upstream. @samp{wiremix describe} lists every theme. Select one with
+@code{theme = "steelbore"} or @option{-t steelbore}.
+
+If you do not select a theme, the first of these that names a usable one
+decides: @file{$XDG_CONFIG_HOME/steelbore/theme.toml}, the
+@env{SPACECRAFT_THEME} variable, @file{/etc/steelbore/theme.toml}, and, in the
+desktop app, the desktop's light or dark preference. A name that does not exist
+is skipped with a warning.
 @item Character sets
 The symbols used in the interface: @code{default}, @code{compat}, and
 @code{extracompat}.

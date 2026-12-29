@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 use crate::cli::error::AppError;
 use crate::cli::output::Format;
 use crate::cli::{DOCS_URL, MAINTAINER, TOOL, VERSION, WEBSITE};
+use crate::config::palette;
 
 struct Param {
     name: &'static str,
@@ -324,6 +325,8 @@ pub fn schema() -> Value {
 fn diagnostic_codes() -> Value {
     json!({
         "TUI_FALLBACK": "the TUI cannot run here; JSON was printed instead",
+        "THEME_IGNORED": "a theme declaration could not be used",
+        "THEME": "the theme in use (--verbose)",
         "UNKNOWN_FIELD": "a --fields name matches no record",
         "OUTPUT_MODE": "the output mode in use (--verbose)",
     })
@@ -492,6 +495,11 @@ pub fn describe() -> Value {
         .map(|(flag, description)| json!({ "flag": flag, "description": description }))
         .collect();
 
+    let themes: Vec<&str> = ["default", "nocolor", "plain"]
+        .into_iter()
+        .chain(palette::slugs())
+        .collect();
+
     json!({
         "tool": TOOL,
         "version": VERSION,
@@ -502,6 +510,7 @@ pub fn describe() -> Value {
         "global_flags": global_flags,
         "exit_codes": exit_codes(),
         "diagnostic_codes": diagnostic_codes(),
+        "themes": themes,
         "commands": commands,
     })
 }

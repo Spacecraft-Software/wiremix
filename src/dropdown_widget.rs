@@ -67,6 +67,7 @@ impl StatefulWidget for DropdownWidget<'_> {
         ));
 
         Clear.render(dropdown_area, buf);
+        buf.set_style(dropdown_area, self.config.theme.base);
 
         let highlight_symbol =
             format!("{} ", self.config.char_set.dropdown_selector);

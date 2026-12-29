@@ -15,7 +15,9 @@ use crossterm::{
 use wiremix::app;
 use wiremix::cli::{
     self,
+    diagnostic::Reporter,
     error::{AppError, ErrorCode},
+    output::Mode,
 };
 use wiremix::config::Config;
 use wiremix::event::Event;
@@ -63,10 +65,11 @@ fn main() -> Result<()> {
     // One-shot machine CLI: a subcommand was given, or the TUI can't run here.
     // Runs, prints, and exits without ever starting the TUI. The connection is
     // dropped inside `run`.
+    let global = opt.global;
     let one_shot = match opt.command {
-        Some(command) => Some((command, opt.global)),
+        Some(command) => Some((command, global.clone())),
         None if dump_events => None,
-        None => cli::default_command(&opt.global),
+        None => cli::default_command(&global),
     };
     if let Some((command, global)) = one_shot {
         let code = cli::run(command, &global, config);
@@ -100,6 +103,13 @@ fn main() -> Result<()> {
     }
 
     // Normal UI mode
+    let theme = &config.theme_choice;
+    cli::report_theme(
+        &Reporter::new(Mode::Human, cli::TOOL, &global, Some(theme)),
+        theme,
+    );
+    // crossterm reads NO_COLOR itself; the resolved theme takes precedence.
+    crossterm::style::force_color_output(theme.color);
     let support_mouse = config.mouse;
     if support_mouse {
         stdout().execute(EnableMouseCapture)?;

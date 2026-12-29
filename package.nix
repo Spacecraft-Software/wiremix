@@ -19,7 +19,13 @@ rustPlatform.buildRustPackage {
   src = fs.toSource {
     root = ./.;
     fileset = fs.unions [
-      (fs.fileFilter (file: builtins.any file.hasExt [ "rs" ]) ./src)
+      (fs.fileFilter (
+        file:
+        builtins.any file.hasExt [
+          "rs"
+          "toml"
+        ]
+      ) ./src)
       ./wiremix.desktop
       ./wiremix.toml
       ./Cargo.lock

@@ -31,10 +31,37 @@ peaks = "auto"
 char_set = "default"
 
 # Theme to use (see Themes section)
-# Built-in themes: "steelbore" (default), "default", "nocolor", "plain"
-# ("steelbore" is the Spacecraft Software house theme, defined in Appendix A;
-#  "default" is the upstream terminal-default look)
-theme = "steelbore"
+#
+# If this is not set, the first of these that names a theme decides:
+#
+#   1. $XDG_CONFIG_HOME/steelbore/theme.toml
+#   2. the SPACECRAFT_THEME environment variable
+#   3. /etc/steelbore/theme.toml
+#   4. the desktop's light or dark preference (desktop app only)
+#   5. "steelbore"
+#
+# The first and third are the system theme declaration that all Spacecraft
+# Software programs share. NO_COLOR and the declaration's "cvd" and
+# "high-contrast" settings then pick a variant of that theme, unless a variant
+# is named here.
+#
+# Built-in themes:
+#   steelbore, steelbore-blue, steelbore-magnetar, steelbore-biolume,
+#   steelbore-navywhite (light), tokyonight, steelbore-hanzosteel,
+#   steelbore-blackpinkpanther, steelbore-green, steelbore-greenalt,
+#   steelbore-umbra-cvd
+#              the Steelbore palettes. Add "-high-contrast" for more contrast.
+#              `wiremix describe` also lists their light versions and the
+#              versions for color-vision deficiency.
+#   steelbore-classic
+#              the amber and blue look of earlier versions
+#   steelbore-mono
+#              the terminal's own 16 colors
+#   default    the look of upstream wiremix
+#   nocolor    attributes such as bold, but no color
+#   plain      no color and no attributes
+#
+#theme = "steelbore"
 
 # Initial tab
 tab = "playback"
@@ -312,8 +339,16 @@ matches = [ { "node.name" = "ncpamixer" } ]
 # The "inherit" option is optional. If not present, the new theme will inherit
 # from the "default" theme.
 #
+# To adjust a Steelbore palette, inherit from it:
+#
+# [themes.my_steelbore]
+# inherit = "steelbore"
+# selector = { fg = "#D9DEE5", bg = "#000027" }
+#
 # The following is the default theme with each themeable property described.
 [themes.default]
+# The background of the whole screen, under everything else
+base = { }
 # The symbol marking the default device on the Input/Output Devices tabs
 default_device = { }
 # The symbol marking the default endpoint on the Playback/Recording tabs
@@ -445,6 +480,7 @@ help_border = "Rounded"
 # The other built-in themes and character sets are defined for reference here.
 
 [themes.nocolor]
+base = { }
 default_device = { }
 default_stream = { }
 selector = { add_modifier = "BOLD" }
@@ -474,6 +510,7 @@ help_item = { }
 help_more = { }
 
 [themes.plain]
+base = { }
 default_device = { }
 default_stream = { }
 selector = { }
@@ -501,37 +538,6 @@ dropdown_more = { }
 help_border = { }
 help_item = { }
 help_more = { }
-
-# The Spacecraft Software house theme (Standard §11): the Void Navy / Molten
-# Amber palette over a mandatory Void Navy (#000027) background.
-[themes.steelbore]
-default_device = { fg = "#D98E32", bg = "#000027" }
-default_stream = { fg = "#D98E32", bg = "#000027" }
-selector = { fg = "#4B7EB0", bg = "#000027" }
-tab = { fg = "#D98E32", bg = "#000027" }
-tab_selected = { fg = "#4B7EB0", bg = "#000027", add_modifier = "BOLD" }
-tab_marker = { fg = "#4B7EB0", bg = "#000027" }
-list_more = { fg = "#4B7EB0", bg = "#000027" }
-node_title = { fg = "#D98E32", bg = "#000027" }
-node_target = { fg = "#8BE9FD", bg = "#000027" }
-volume = { fg = "#D98E32", bg = "#000027" }
-volume_empty = { fg = "#4B7EB0", bg = "#000027" }
-volume_filled = { fg = "#D98E32", bg = "#000027" }
-meter_inactive = { fg = "#4B7EB0", bg = "#000027" }
-meter_active = { fg = "#50FA7B", bg = "#000027" }
-meter_overload = { fg = "#FF5C5C", bg = "#000027" }
-meter_center_inactive = { fg = "#4B7EB0", bg = "#000027" }
-meter_center_active = { fg = "#50FA7B", bg = "#000027" }
-config_device = { fg = "#D98E32", bg = "#000027" }
-config_profile = { fg = "#8BE9FD", bg = "#000027" }
-dropdown_icon = { fg = "#4B7EB0", bg = "#000027" }
-dropdown_border = { fg = "#4B7EB0", bg = "#000027" }
-dropdown_item = { fg = "#D98E32", bg = "#000027" }
-dropdown_selected = { fg = "#4B7EB0", bg = "#000027", add_modifier = "REVERSED" }
-dropdown_more = { fg = "#4B7EB0", bg = "#000027" }
-help_border = { fg = "#4B7EB0", bg = "#000027" }
-help_item = { fg = "#D98E32", bg = "#000027" }
-help_more = { fg = "#4B7EB0", bg = "#000027" }
 
 [char_sets.compat]
 default_device = "◊"

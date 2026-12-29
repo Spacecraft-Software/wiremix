@@ -70,7 +70,9 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
 - `src/app.rs` + widgets — the TUI.
 - `src/gui/` + `ui/main.slint` — optional Slint desktop GUI (`gui` feature);
   `build.rs` compiles the `.slint` only when that feature is on.
-- `src/config/` — TOML config, themes (incl. `steelbore`), char-sets, keybinds.
+- `src/config/` — TOML config, themes, char-sets, keybinds. `palettes.toml` is
+  generated from the `steelbore-color-palette` skill: never type a color in by
+  hand. `palette.rs` looks palettes up; `system_theme.rs` picks one (§11.6).
 - `wiremix.toml` — bundled example + canonical config reference; keep it in sync.
 - `doc/wiremix.texi` — the manual (canonical CLI/option reference).
 
@@ -250,8 +252,9 @@ lists cached at projection time, so no id round-trips through Slint's 32-bit
 `int`), each running a `View` command method against the live session. Capture
 streams for metering are started/stopped on `CaptureEligibility` events, exactly
 as the TUI does. The TUI (`src/app.rs`) and CLI (`src/cli/`) are left untouched.
-The Steelbore theme (Void Navy / Molten Amber, §11) is centralized in a Slint
-`Theme` global; the `accessibility` Slint feature is enabled.
+The Slint `Theme` global holds the §11.1 role colors, which Rust fills in from the
+chosen palette. Do not use `std-widgets` controls: they bring their own colors.
+In both UIs, use `accent` and `focus` only for symbols, never for text; the `accessibility` Slint feature is enabled.
 
 ## Claude Code
 

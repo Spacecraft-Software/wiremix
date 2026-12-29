@@ -23,6 +23,8 @@ use slint::{
     ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel,
 };
 
+use wiremix::cli::{self, diagnostic::Reporter, output::Mode};
+use wiremix::config::system_theme::{Choice, ColorScheme, Source};
 use wiremix::config::{Config, Peaks, TabKind};
 use wiremix::device_kind::DeviceKind;
 use wiremix::opt::Opt;
@@ -96,6 +98,63 @@ fn tab_title(tab: TabKind) -> &'static str {
         TabKind::Output => "Output Devices",
         TabKind::Input => "Input Devices",
         TabKind::Configuration => "Configuration",
+    }
+}
+
+/// Fill the UI's role colors from the chosen theme. The UI repaints after
+/// this returns, so it never shows two palettes at once.
+fn set_theme(win: &MainWindow, choice: &Choice) {
+    let palette = choice.palette();
+    // The monochrome theme defers to a terminal's colors, which a window does
+    // not have: use white on black.
+    let ink = slint::Color::from_rgb_u8(255, 255, 255);
+    let paper = slint::Color::from_rgb_u8(0, 0, 0);
+    let or = |color, fallback| match color {
+        ratatui::style::Color::Rgb(r, g, b) => {
+            slint::Color::from_rgb_u8(r, g, b)
+        }
+        _ => fallback,
+    };
+    let theme = win.global::<Theme>();
+    theme.set_background(or(palette.background, paper));
+    theme.set_surface(or(palette.surface, paper));
+    theme.set_surface_alt(or(palette.surface_alt, paper));
+    theme.set_foreground(or(palette.foreground, ink));
+    theme.set_accent(or(palette.accent, ink));
+    theme.set_structure(or(palette.structure, ink));
+    theme.set_success(or(palette.success, ink));
+    theme.set_error(or(palette.error, ink));
+    theme.set_warning(or(palette.warning, ink));
+    theme.set_focus(or(palette.focus, ink));
+    theme.set_border(or(palette.border, ink));
+}
+
+/// Apply the desktop's light or dark preference, which only matters when
+/// nothing else chose a theme.
+fn follow_color_scheme(win: &MainWindow, configured: &Choice) {
+    if configured.source != Source::Default {
+        return;
+    }
+    let mut signals = configured.signals.clone();
+    signals.platform = if win.get_prefers_light() {
+        Some(ColorScheme::Light)
+    } else if win.get_prefers_dark() {
+        Some(ColorScheme::Dark)
+    } else {
+        None
+    };
+    set_theme(win, &Choice::resolve(signals, None, |_| false));
+}
+
+/// Replace a model's rows. When the number of rows is unchanged, the existing
+/// ones are updated so that a drag or keyboard focus is not lost.
+fn sync_model<T: Clone + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.row_count() == rows.len() {
+        for (i, row) in rows.into_iter().enumerate() {
+            model.set_row_data(i, row);
+        }
+    } else {
+        model.set_vec(rows);
     }
 }
 
@@ -243,9 +302,9 @@ fn apply(
         project(&gui, session)
     };
 
-    nodes_model.set_vec(projection.node_rows);
-    peaks_model.set_vec(projection.peak_rows);
-    devices_model.set_vec(projection.device_rows);
+    sync_model(nodes_model, projection.node_rows);
+    sync_model(peaks_model, projection.peak_rows);
+    sync_model(devices_model, projection.device_rows);
     win.set_is_device_tab(projection.is_device_tab);
 
     let mut gui = gui.borrow_mut();
@@ -303,6 +362,15 @@ fn start_capture(gui: &mut Gui, session: &Session, id: ObjectId, force: bool) {
 
     let Some((serial, capture_sink, peaks_dirty)) =
         gui.state.nodes.get(&id).and_then(|node| {
+            // The default filters include our own capture streams. Metering
+            // those would create more of them without end.
+            let filters = &gui.config.filters;
+            if filters
+                .iter()
+                .any(|filter| filter.matches(&gui.state, node))
+            {
+                return None;
+            }
             let object_serial = node.props.object_serial()?;
             let capture_sink =
                 node.props.media_class().as_ref().is_some_and(|class| {
@@ -353,6 +421,16 @@ fn main() -> Result<()> {
 
     // Read what we need before moving `config` into the shared state.
     let remote = config.remote.clone();
+    let theme_choice = config.theme_choice.clone();
+    cli::report_theme(
+        &Reporter::new(
+            Mode::Human,
+            "wiremix-gui",
+            &opt.global,
+            Some(&theme_choice),
+        ),
+        &theme_choice,
+    );
     let tab_titles: Vec<SharedString> =
         config.tabs.iter().map(|t| tab_title(*t).into()).collect();
     let initial_tab = config.tab.min(config.tabs.len().saturating_sub(1));
@@ -388,6 +466,8 @@ fn main() -> Result<()> {
 
     let window =
         MainWindow::new().map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    set_theme(&window, &theme_choice);
+    follow_color_scheme(&window, &theme_choice);
     let nodes_model = Rc::new(VecModel::<NodeRow>::default());
     let peaks_model = Rc::new(VecModel::<PeakRow>::default());
     let devices_model = Rc::new(VecModel::<DeviceRow>::default());
@@ -402,6 +482,15 @@ fn main() -> Result<()> {
     // session and runs the matching command; the resulting state change comes
     // back as events and re-projects on the next tick.
     let logic = window.global::<Logic>();
+
+    {
+        let window_weak = window.as_weak();
+        logic.on_color_scheme_changed(move || {
+            if let Some(window) = window_weak.upgrade() {
+                follow_color_scheme(&window, &theme_choice);
+            }
+        });
+    }
 
     {
         let gui = gui.clone();

@@ -4,12 +4,15 @@
 //! Everything the CLI writes to stderr: errors, and the warnings and notes
 //! allowed by the severity floor (CLI Standard, Diagnostics §1-§5).
 
+use ratatui::style::Color;
 use serde_json::json;
 
 use crate::cli::error::{AppError, ExitCode};
 use crate::cli::output::{self, Mode};
 use crate::cli::render::sanitize;
 use crate::cli::{envelope, GlobalArgs, DOCS_URL};
+use crate::config::palette::Palette;
+use crate::config::system_theme::{Choice, Signals};
 
 /// Message severity, lowest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,10 +40,26 @@ pub struct Reporter<'a> {
     pub mode: Mode,
     pub command: &'a str,
     floor: Severity,
+    /// Colors for messages, if they are to be colored.
+    palette: Option<Palette>,
 }
 
 impl<'a> Reporter<'a> {
-    pub fn new(mode: Mode, command: &'a str, global: &GlobalArgs) -> Self {
+    /// `theme` is the configured theme, if the configuration was read.
+    pub fn new(
+        mode: Mode,
+        command: &'a str,
+        global: &GlobalArgs,
+        theme: Option<&Choice>,
+    ) -> Self {
+        let palette = (mode == Mode::Human && output::color_stderr(global))
+            .then(|| match theme {
+                Some(theme) => theme.palette(),
+                None => {
+                    Choice::resolve(Signals::detect(false), None, |_| false)
+                        .palette()
+                }
+            });
         let floor = if global.quiet {
             Severity::Error
         } else if global.verbose {
@@ -54,6 +73,7 @@ impl<'a> Reporter<'a> {
             mode,
             command,
             floor,
+            palette,
         }
     }
 
@@ -79,7 +99,7 @@ impl<'a> Reporter<'a> {
             return;
         }
         if self.mode == Mode::Human {
-            print_human(severity, message, hint);
+            self.print_human(severity, message, hint);
             return;
         }
         let mut body = json!({
@@ -98,7 +118,7 @@ impl<'a> Reporter<'a> {
     /// Report a failure. Never suppressed.
     pub fn error(&self, err: &AppError) -> ExitCode {
         if self.mode == Mode::Human {
-            print_human(Severity::Error, &err.message, Some(&err.hint));
+            self.print_human(Severity::Error, &err.message, Some(&err.hint));
         } else {
             let object = json!({
                 "error": {
@@ -115,12 +135,58 @@ impl<'a> Reporter<'a> {
         }
         err.exit_code()
     }
+
+    fn print_human(
+        &self,
+        severity: Severity,
+        message: &str,
+        hint: Option<&str>,
+    ) {
+        let tag = format!("[{}]", severity.name().to_uppercase());
+        let color = self.palette.map(|palette| match severity {
+            Severity::Error => palette.error,
+            Severity::Warn => palette.warning,
+            Severity::Ok => palette.success,
+            Severity::Info => palette.structure,
+        });
+        let bold = severity >= Severity::Warn;
+        eprintln!("{} {}", paint(&tag, color, bold), sanitize(message));
+        if let Some(hint) = hint {
+            let hint = format!("hint: {}", sanitize(hint));
+            let accent = self.palette.map(|palette| palette.accent);
+            eprintln!("  {}", paint(&hint, accent, false));
+        }
+    }
 }
 
-fn print_human(severity: Severity, message: &str, hint: Option<&str>) {
-    let tag = severity.name().to_uppercase();
-    eprintln!("[{tag}] {}", sanitize(message));
-    if let Some(hint) = hint {
-        eprintln!("  hint: {}", sanitize(hint));
+/// Wrap `text` in the escape sequences for `color`.
+fn paint(text: &str, color: Option<Color>, bold: bool) -> String {
+    let Some(color) = color else {
+        return text.to_string();
+    };
+    let code = match color {
+        Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
+        Color::Red => String::from("31"),
+        Color::Green => String::from("32"),
+        Color::Yellow => String::from("33"),
+        Color::Blue => String::from("34"),
+        Color::White => String::from("97"),
+        _ => String::from("39"),
+    };
+    let weight = if bold { "1;" } else { "" };
+    format!("\u{1b}[{weight}{code}m{text}\u{1b}[0m")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paint_adds_escapes_only_with_a_color() {
+        assert_eq!(paint("x", None, true), "x");
+        assert_eq!(
+            paint("x", Some(Color::Rgb(1, 2, 3)), true),
+            "\u{1b}[1;38;2;1;2;3mx\u{1b}[0m"
+        );
     }
 }

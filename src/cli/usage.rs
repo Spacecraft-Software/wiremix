@@ -63,7 +63,7 @@ fn report(err: &clap::Error, args: &[OsString]) -> ExitCode {
     let command = command_path(args);
     let error =
         AppError::usage(message(err)).with_hint(format!("{command} --help"));
-    Reporter::new(mode, &command, &GlobalArgs::default()).error(&error)
+    Reporter::new(mode, &command, &GlobalArgs::default(), None).error(&error)
 }
 
 /// Reduce clap's multi-paragraph text to the sentence saying what is wrong.

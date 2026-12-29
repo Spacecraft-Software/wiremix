@@ -72,7 +72,7 @@ Options:
   -s, --char-set <NAME>
           Character set to use [built-in sets: default, compat, extracompat]
   -t, --theme <NAME>
-          Theme to use [built-in themes: steelbore, default, nocolor, plain]
+          Theme to use, such as steelbore, default, nocolor or plain. `wiremix describe` lists them all. Without it, the system theme is used
   -p, --peaks <PEAKS>
           Audio peak meters [possible values: off, mono, auto]
       --no-mouse
@@ -239,15 +239,25 @@ similar to character sets in that you can define your own themes and switch
 between them with the `theme` configuration option or the `-t`/`--theme`
 command-line arguments.
 
-There are four built-in themes:
+The built-in themes are:
 
-1. `steelbore` is the default theme: the Spacecraft Software house theme
-   (Standard §11) — the Void Navy / Molten Amber palette over a Void Navy
-   background.
-2. `default` is the upstream theme, using your terminal's default colors. Select
+1. `steelbore`, the default: light gray text with orange and violet on dark
+   blue (Steelbore Standard §11).
+2. The rest of the Steelbore palette family, such as `steelbore-blue`,
+   `steelbore-green`, `tokyonight` and the light `steelbore-dawn`, with
+   high-contrast versions and versions for color-vision deficiency.
+   `wiremix describe` lists them all.
+3. `steelbore-classic`, the amber and blue look of earlier versions.
+4. `default` is the upstream theme, using your terminal's default colors. Select
    it with `theme = "default"` or `-t default`.
-3. `nocolor` uses no color, only attributes.
-4. `plain` uses only the default style - no colors or attributes.
+5. `nocolor` uses no color, only attributes.
+6. `plain` uses only the default style - no colors or attributes.
+
+If you do not choose a theme, wiremix follows the system theme: the shared
+declaration in `~/.config/steelbore/theme.toml`, then the `SPACECRAFT_THEME`
+variable, then `/etc/steelbore/theme.toml`. `NO_COLOR` turns color off. Run
+`wiremix server info --verbose` in a terminal to see which theme is in use and
+why.
 
 The configuration file allows for both modifying built-in themes and creating
 custom ones.
@@ -367,7 +377,7 @@ required). It drives the same `wirehose`/`View` core as the TUI and CLI, so it
 is a true third frontend rather than a separate program: a tabbed mixer
 (Playback / Recording / Output / Input / Configuration) with per-node volume
 sliders, mute, default-device selection, routing/target dropdowns, device
-profile selection, and live VU peak meters, themed in Void Navy / Molten Amber.
+profile selection, and live VU peak meters, with the same Steelbore palettes as the TUI.
 
 It is **not** built by default — the default `wiremix` binary pulls in neither
 Slint nor a graphics stack. Enable it with the `gui` cargo feature:

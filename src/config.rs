@@ -12,12 +12,13 @@ mod matching;
 mod name_override;
 mod name_template;
 mod names;
+pub mod palette;
 pub mod property_key;
+pub mod system_theme;
 mod theme;
 
 use std::collections::HashMap;
 use std::convert::TryFrom;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,7 +29,9 @@ use serde::Deserialize;
 use toml;
 
 use crate::app::Action;
+use crate::cli::output;
 pub use crate::config::matching::MatchCondition;
+use crate::config::system_theme::{Choice, Signals};
 use crate::opt::Opt;
 
 #[derive(Debug)]
@@ -40,6 +43,8 @@ pub struct Config {
     pub peaks: Peaks,
     pub char_set: CharSet,
     pub theme: Theme,
+    /// How `theme` was chosen.
+    pub theme_choice: system_theme::Choice,
     pub max_volume_percent: f32,
     pub enforce_max_volume: bool,
     pub keybindings: HashMap<KeyEvent, Action>,
@@ -66,8 +71,10 @@ struct ConfigFile {
     peaks: Option<Peaks>,
     #[serde(default = "default_char_set_name")]
     char_set: String,
-    #[serde(default = "default_theme_name")]
-    theme: String,
+    theme: Option<String>,
+    /// Not part of the file: declarations from outside wiremix.
+    #[serde(skip)]
+    theme_signals: Signals,
     #[serde(default = "default_max_volume_percent")]
     max_volume_percent: Option<f32>,
     #[serde(default = "default_enforce_max_volume")]
@@ -178,6 +185,8 @@ pub struct CharSet {
 #[derive(Deserialize, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Theme {
+    /// The canvas under everything else.
+    pub base: Style,
     pub default_device: Style,
     pub default_stream: Style,
     pub selector: Style,
@@ -258,12 +267,6 @@ fn default_char_set_name() -> String {
     String::from("default")
 }
 
-fn default_theme_name() -> String {
-    // The Spacecraft Software house theme (Standard §11). The upstream
-    // terminal-default look remains available with `theme = "default"`.
-    String::from("steelbore")
-}
-
 fn default_max_volume_percent() -> Option<f32> {
     Some(150.0)
 }
@@ -304,7 +307,7 @@ impl ConfigFile {
         }
 
         if let Some(theme) = &opt.theme {
-            self.theme = theme.clone();
+            self.theme = Some(theme.clone());
         }
 
         if let Some(tab) = &opt.tab {
@@ -347,9 +350,18 @@ impl TryFrom<ConfigFile> for Config {
             anyhow::bail!("char_set '{}' does not exist", config_file.char_set);
         };
 
-        let Some(theme) = config_file.themes.remove(&config_file.theme) else {
-            anyhow::bail!("theme '{}' does not exist", config_file.theme);
-        };
+        let themes = &mut config_file.themes;
+        let theme_choice = Choice::resolve(
+            config_file.theme_signals,
+            config_file.theme.as_deref(),
+            |name| themes.contains_key(name),
+        );
+        let theme = themes
+            .remove(&theme_choice.name)
+            .or_else(|| Theme::builtin(&theme_choice.name))
+            .with_context(|| {
+                format!("theme '{}' does not exist", theme_choice.name)
+            })?;
 
         let filters = config_file
             .filters
@@ -393,6 +405,7 @@ impl TryFrom<ConfigFile> for Config {
             enforce_max_volume: config_file.enforce_max_volume,
             char_set,
             theme,
+            theme_choice,
             keybindings: config_file.keybindings,
             help,
             names: config_file.names,
@@ -407,15 +420,7 @@ impl TryFrom<ConfigFile> for Config {
 impl Config {
     /// Returns the configuration file path.
     pub fn default_path() -> Option<PathBuf> {
-        if let Ok(xdg_config) = env::var("XDG_CONFIG_HOME") {
-            return Some(Path::new(&xdg_config).join("wiremix/wiremix.toml"));
-        }
-
-        if let Ok(home) = env::var("HOME") {
-            return Some(Path::new(&home).join(".config/wiremix/wiremix.toml"));
-        }
-
-        None
+        Some(system_theme::config_home()?.join("wiremix/wiremix.toml"))
     }
 
     /// Parse configuration from the file at the supplied path.
@@ -439,6 +444,8 @@ impl Config {
             }
             _ => toml::from_str("")?,
         };
+        let no_color = output::color_setting(&opt.global) == Some(false);
+        config_file.theme_signals = Signals::detect(no_color);
         // Override with command-line options
         config_file.apply_opt(opt);
         let config_file = config_file;
@@ -471,7 +478,7 @@ pub mod strict {
         mouse: bool,
         peaks: Option<Peaks>,
         char_set: String,
-        theme: String,
+        theme: Option<String>,
         max_volume_percent: Option<f32>,
         enforce_max_volume: bool,
         #[serde(deserialize_with = "keybindings")]
@@ -496,6 +503,7 @@ pub mod strict {
                 peaks: strict.peaks,
                 char_set: strict.char_set,
                 theme: strict.theme,
+                theme_signals: Signals::default(),
                 max_volume_percent: strict.max_volume_percent,
                 enforce_max_volume: strict.enforce_max_volume,
                 keybindings: strict.keybindings,

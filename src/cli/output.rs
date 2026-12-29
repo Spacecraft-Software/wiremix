@@ -8,6 +8,8 @@ use std::io::IsTerminal;
 
 use serde_json::Value;
 
+use crate::cli::GlobalArgs;
+
 /// The `--format` values accepted by every command.
 ///
 /// `explore` is the TUI. The last four wrap `schema` output for a specific
@@ -40,14 +42,38 @@ impl Format {
     }
 }
 
-/// `--color` control. Output is plain text, so this is accepted for
-/// cross-CLI compatibility but currently has no visible effect.
+/// `--color` control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 #[clap(rename_all = "lowercase")]
 pub enum ColorWhen {
     Never,
     Always,
     Auto,
+}
+
+/// Whether color was turned on or off by a flag or variable, first match wins
+/// (CLI Standard, output modes §6). `None` leaves it to the output device.
+pub fn color_setting(global: &GlobalArgs) -> Option<bool> {
+    let set = |key| std::env::var_os(key).is_some_and(|v| !v.is_empty());
+    if global.no_color || global.color == Some(ColorWhen::Never) {
+        Some(false)
+    } else if global.color == Some(ColorWhen::Always) || set("FORCE_COLOR") {
+        Some(true)
+    } else if set("NO_COLOR")
+        || std::env::var_os("CLICOLOR").is_some_and(|v| v == "0")
+    {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Whether text written to stderr should be colored.
+pub fn color_stderr(global: &GlobalArgs) -> bool {
+    color_setting(global).unwrap_or_else(|| {
+        std::env::var_os("TERM").is_none_or(|term| term != "dumb")
+            && std::io::stderr().is_terminal()
+    })
 }
 
 /// The resolved rendering for a one-shot command.

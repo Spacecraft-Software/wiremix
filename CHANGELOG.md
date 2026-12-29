@@ -18,12 +18,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `mcp` for tool definitions.
 - `--version --json`, and `-v` for `--verbose`.
 - Examples in the help of every subcommand.
+- The Steelbore palette family as built-in themes, including light,
+  high-contrast and color-vision-deficiency versions.
+- The system theme is followed: `steelbore/theme.toml` for the user and the
+  system, and `SPACECRAFT_THEME`. The desktop app also follows the desktop's
+  light or dark preference.
+- `--color`, `--no-color`, `FORCE_COLOR` and `NO_COLOR` control the color of
+  messages and the TUI.
+- Themes can style the background with `base`.
 
 ### Changed
 
 - Merged upstream changes up to 2026-10-16, including ratatui 0.30 and
   pipewire 0.10.
 - Minimum Rust version raised from 1.74.0 to 1.88.0, following upstream.
+- **Breaking:** the `steelbore` theme uses the current Steelbore colors. The
+  amber and blue look is now `steelbore-classic`.
+- A theme name that does not exist is a warning instead of an error.
+- The TUI paints its background across the whole screen.
+- The desktop app uses the same palettes as the TUI for all of its controls.
 - **Breaking:** `-v` now means `--verbose`. Use `--tab` to choose the initial
   tab.
 - **Breaking:** a `--config` file that does not exist is an error instead of
@@ -41,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AI_AGENT` and `AGENT` count as set whatever their value.
 - Empty names and names with control characters are rejected, and `--fields`
   warns about fields that do not exist.
+- The desktop app no longer meters its own capture streams, which created new
+  streams without end.
+- Dragging a slider in the desktop app is not interrupted by updates.
 - `node set-volume`, `node balance` and `device set-profile` crashed in debug
   builds and rejected `--name` in release builds.
 - README, manual and `SKILL.md` no longer list commands and output formats that

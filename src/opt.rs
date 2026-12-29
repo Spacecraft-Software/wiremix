@@ -64,8 +64,8 @@ pub struct Opt {
     #[clap(short = 's', long, value_name = "NAME")]
     pub char_set: Option<String>,
 
-    /// Theme to use [built-in themes: steelbore, default, nocolor,
-    /// plain]
+    /// Theme to use, such as steelbore, default, nocolor or plain. `wiremix
+    /// describe` lists them all. Without it, the system theme is used
     #[clap(short, long, value_name = "NAME")]
     pub theme: Option<String>,
 
