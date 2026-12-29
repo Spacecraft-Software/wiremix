@@ -20,6 +20,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pipewire 0.10.
 - Minimum Rust version raised from 1.74.0 to 1.88.0, following upstream.
 
+### Fixed
+
+- `node set-volume`, `node balance` and `device set-profile` crashed in debug
+  builds and rejected `--name` in release builds.
+- README, manual and `SKILL.md` no longer list commands and output formats that
+  do not exist.
+
+### Security
+
+- Updated `serde_json` to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650,
+  RUSTSEC-2026-0659).
+
 ## [0.11.0] - 2026-06-04
 
 ### Added

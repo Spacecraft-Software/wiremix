@@ -160,6 +160,10 @@ command supports @option{--dry-run}. Object ids come from the corresponding
 @code{list} command and are @emph{not} stable across PipeWire restarts; the
 @code{serial} and @code{name} fields let you re-resolve a target.
 
+Wherever a command takes an @var{id}, you can pass @option{--name @var{name}}
+instead. It matches a case-insensitive part of the name. For nodes it also
+accepts @samp{@@DEFAULT_SINK@@} and @samp{@@DEFAULT_SOURCE@@}.
+
 @subheading nodes
 
 Nodes are streams and device endpoints --- anything with a volume you can set.
@@ -169,8 +173,11 @@ Nodes are streams and device endpoints --- anything with a volume you can set.
 List controllable nodes (with @code{kind}, volumes, mute, default flags).
 @item node get @var{id}
 Show one node.
-@item node set-volume @var{id} @var{percent}
-Set a node's volume, as a percentage applied to all channels (100 = unity).
+@item node set-volume @var{id} @var{percent}@dots{}
+Set a node's volume (100 = unity). One percentage applies to all channels; pass
+one per channel to set them independently.
+@item node balance @var{id} @var{balance}
+Set a stereo node's balance, from -1.0 (left) through 0 to 1.0 (right).
 @item node mute @var{id} [--on | --off | --toggle]
 Mute, unmute, or toggle a node. The default is to toggle.
 @item node set-default @var{id}

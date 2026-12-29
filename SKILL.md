@@ -3,7 +3,7 @@ name: wiremix
 description: >-
   Adjust PipeWire audio from the command line or scripts: list and inspect
   nodes/devices/links, set volumes, mute/unmute, set default sink/source, and
-  switch device profiles/routes. Dual-mode — interactive TUI for humans, JSON
+  switch device profiles. Dual-mode — interactive TUI for humans, JSON
   noun-verb CLI for agents. Use when a task involves changing or querying
   PipeWire audio state (volume, routing, mute, default device, profile).
 license: GPL-3.0-or-later
@@ -28,19 +28,21 @@ scripts get a self-documenting noun-verb CLI with stable JSON output.
 | Command | Kind | Effect |
 |---------|------|--------|
 | `node list` | read | List playback/recording/output/input nodes |
-| `node get <id>` | read | One node: name, volumes, mute, peaks, media class |
-| `node set-volume <id> <pct...>` | write | Set per-channel volume (percent) |
+| `node get <id>` | read | One node: name, volumes, mute, media class |
+| `node set-volume <id> <pct...>` | write | Set volume: one percent for all channels, or one per channel |
+| `node balance <id> <balance>` | write | Set stereo balance (-1.0 left .. 1.0 right) |
 | `node mute <id> [--on\|--off\|--toggle]` | write | Mute/unmute a node |
 | `node set-default <id>` | write | Set default sink/source |
-| `device list` / `device get <id>` | read | Devices, profiles, routes |
+| `device list` / `device get <id>` | read | Devices and their profiles |
 | `device set-profile <id> <index>` | write | Switch device profile |
-| `device set-route <id> --route <i> --device <d>` | write | Switch route (port) |
-| `device set-volume <id> --route <i> --device <d> <pct...>` | write | Device route volume |
-| `device mute <id> --route <i> --device <d> [--on\|--off]` | write | Mute a device route |
 | `link list` | read | PipeWire links (connections) |
 | `metadata list` / `metadata get [--name default]` | read | Metadata (e.g. defaults) |
 | `server info` | read | Default sink/source, object counts, remote |
 | `schema` / `describe` | meta | JSON Schema (Draft 2020-12) / capability manifest |
+
+Wherever a command takes `<id>`, `--name <name>` works instead: a
+case-insensitive part of the name, or `@DEFAULT_SINK@` / `@DEFAULT_SOURCE@` for
+nodes. Example: `wiremix node set-volume --name @DEFAULT_SINK@ 50`.
 
 Every write supports `--dry-run` (emits the action plan as JSON, no side
 effects). Global flags: `--json`, `--format`, `--fields`, `--color`,
@@ -51,7 +53,7 @@ effects). Global flags: `--json`, `--format`, `--fields`, `--color`,
 ## Notes for agents
 
 - Object IDs are PipeWire IDs and are **not stable across restarts**; `list`/
-  `get` also surface `object.serial` and names — re-resolve targets by name when
+  `get` also surface `serial` and names — re-resolve targets by name when
   an ID misses (exit 3).
 - Volumes are percent (`100` = unity gain); the CLI uses the same volume mapping
   as the TUI.

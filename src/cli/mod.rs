@@ -17,6 +17,7 @@ pub mod output;
 pub mod schema;
 
 use std::io::Write;
+use std::str::FromStr;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -141,6 +142,89 @@ pub struct DeviceTarget {
     pub name: Option<String>,
 }
 
+/// A target's id or name, and the value(s) that followed it.
+type SplitTarget<T> = (Option<ObjectId>, Option<String>, T);
+
+/// A target plus trailing values: `<ID> <VALUE>...` or
+/// `--name <NAME> <VALUE>...`.
+///
+/// clap cannot express an optional positional before a required one, so all
+/// positionals are collected here and `TargetValues::split` separates them.
+#[derive(clap::Args, Debug)]
+pub struct TargetValues {
+    /// Match by name instead of id (case-insensitive substring). Nodes also
+    /// accept the tokens `@DEFAULT_SINK@` / `@DEFAULT_SOURCE@`.
+    #[clap(long, value_name = "NAME")]
+    pub name: Option<String>,
+    /// The PipeWire object id (omit it with `--name`), then the value(s).
+    #[clap(
+        num_args = 1..,
+        required = true,
+        allow_negative_numbers = true,
+        value_name = "ID> <VALUE"
+    )]
+    pub args: Vec<String>,
+}
+
+impl TargetValues {
+    /// Separate the target from its values. The first positional is the id
+    /// unless `--name` was given.
+    fn split<T: FromStr>(
+        self,
+        value_name: &str,
+    ) -> Result<SplitTarget<Vec<T>>, AppError> {
+        let mut args = self.args.into_iter();
+        let id = if self.name.is_none() {
+            // clap guarantees at least one positional.
+            let raw = args.next().unwrap_or_default();
+            let id = raw.parse().map_err(|_| {
+                AppError::usage(format!("invalid object id {raw:?}"))
+            })?;
+            Some(ObjectId::from_raw_id(id))
+        } else {
+            None
+        };
+        let values = args
+            .map(|raw| {
+                raw.parse().map_err(|_| {
+                    AppError::usage(format!("invalid {value_name} {raw:?}"))
+                })
+            })
+            .collect::<Result<Vec<T>, AppError>>()?;
+        if values.is_empty() {
+            return Err(AppError::usage(format!("missing {value_name}")));
+        }
+        Ok((id, self.name, values))
+    }
+
+    /// Like [`TargetValues::split`], for commands taking exactly one value.
+    fn split_one<T: FromStr>(
+        self,
+        value_name: &str,
+    ) -> Result<SplitTarget<T>, AppError> {
+        let (id, name, values) = self.split(value_name)?;
+        let count = values.len();
+        let mut values = values.into_iter();
+        match (values.next(), values.next()) {
+            (Some(value), None) => Ok((id, name, value)),
+            _ => Err(AppError::usage(format!(
+                "expected one {value_name} but {count} were given"
+            ))),
+        }
+    }
+}
+
+/// Reject NaN and infinities, which `f32` parsing accepts.
+fn require_finite(value_name: &str, values: &[f32]) -> Result<(), AppError> {
+    if values.iter().all(|value| value.is_finite()) {
+        Ok(())
+    } else {
+        Err(AppError::usage(format!(
+            "{value_name} must be a finite number"
+        )))
+    }
+}
+
 #[derive(clap::Subcommand, Debug)]
 pub enum NodeCmd {
     /// List controllable nodes.
@@ -152,18 +236,18 @@ pub enum NodeCmd {
     },
     /// Set a node's volume. One percentage sets all channels; pass one
     /// percentage per channel to set them independently.
+    #[clap(override_usage = "wiremix node set-volume [OPTIONS] \
+                              <ID|--name <NAME>> <PERCENT>...")]
     SetVolume {
         #[clap(flatten)]
-        target: NodeTarget,
-        #[clap(num_args = 1.., required = true, value_name = "PERCENT")]
-        percent: Vec<f32>,
+        args: TargetValues,
     },
     /// Set a stereo node's balance (-1.0 left .. 0 center .. 1.0 right).
+    #[clap(override_usage = "wiremix node balance [OPTIONS] \
+                              <ID|--name <NAME>> <BALANCE>")]
     Balance {
         #[clap(flatten)]
-        target: NodeTarget,
-        #[clap(value_name = "BALANCE", allow_hyphen_values = true)]
-        balance: f32,
+        args: TargetValues,
     },
     /// Mute, unmute, or toggle a node (default: toggle).
     Mute {
@@ -196,10 +280,11 @@ pub enum DeviceCmd {
         target: DeviceTarget,
     },
     /// Switch a device to a profile by index.
+    #[clap(override_usage = "wiremix device set-profile [OPTIONS] \
+                              <ID|--name <NAME>> <PROFILE>")]
     SetProfile {
         #[clap(flatten)]
-        target: DeviceTarget,
-        profile: i32,
+        args: TargetValues,
     },
 }
 
@@ -325,7 +410,13 @@ fn node(
             let node = view.nodes.get(&id).ok_or_else(|| node_not_found(id))?;
             respond(command_str, dto::NodeDto::from(&view, node), false)
         }
-        NodeCmd::SetVolume { target, percent } => {
+        NodeCmd::SetVolume { args } => {
+            let (id, name, percent) = args
+                .split::<f32>("percent")
+                .map_err(|e| e.with_hint("wiremix node set-volume --help"))?;
+            require_finite("percent", &percent)
+                .map_err(|e| e.with_hint("wiremix node set-volume --help"))?;
+            let target = NodeTarget { id, name };
             if global.dry_run {
                 return dry_run(
                     command_str,
@@ -346,7 +437,13 @@ fn node(
             conn.settle();
             read_node(&conn, config, id, command_str)
         }
-        NodeCmd::Balance { target, balance } => {
+        NodeCmd::Balance { args } => {
+            let (id, name, balance) = args
+                .split_one::<f32>("balance")
+                .map_err(|e| e.with_hint("wiremix node balance --help"))?;
+            require_finite("balance", &[balance])
+                .map_err(|e| e.with_hint("wiremix node balance --help"))?;
+            let target = NodeTarget { id, name };
             if global.dry_run {
                 return dry_run(
                     command_str,
@@ -475,7 +572,12 @@ fn device(
                 view.devices.get(&id).ok_or_else(|| device_not_found(id))?;
             respond(command_str, dto::DeviceDto::from(device), false)
         }
-        DeviceCmd::SetProfile { target, profile } => {
+        DeviceCmd::SetProfile { args } => {
+            let (id, name, profile) =
+                args.split_one::<i32>("profile index").map_err(|e| {
+                    e.with_hint("wiremix device set-profile --help")
+                })?;
+            let target = DeviceTarget { id, name };
             if global.dry_run {
                 return dry_run(
                     command_str,
@@ -903,4 +1005,100 @@ fn emit_error(err: &AppError, mode: Mode, command: &str) -> ExitCode {
 
 fn compact(value: &Value) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| String::from("{}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::opt::Opt;
+    use clap::{CommandFactory, Parser};
+
+    /// Parse a command line and return its trailing-value arguments.
+    fn target_values(line: &str) -> TargetValues {
+        let opt = Opt::try_parse_from(line.split_whitespace())
+            .unwrap_or_else(|e| panic!("{line}: {e}"));
+        match opt.command {
+            Some(Command::Node(
+                NodeCmd::SetVolume { args } | NodeCmd::Balance { args },
+            ))
+            | Some(Command::Device(DeviceCmd::SetProfile { args })) => args,
+            other => panic!("unexpected command {other:?}"),
+        }
+    }
+
+    /// Runs clap's own checks over every subcommand, which otherwise only
+    /// fire when that subcommand is used in a debug build.
+    #[test]
+    fn command_tree_is_valid() {
+        Opt::command().debug_assert();
+    }
+
+    #[test]
+    fn set_volume_by_id() {
+        let (id, name, percent) =
+            target_values("wiremix node set-volume 42 50 60.5")
+                .split::<f32>("percent")
+                .unwrap();
+        assert_eq!(id, Some(ObjectId::from_raw_id(42)));
+        assert_eq!(name, None);
+        assert_eq!(percent, [50.0, 60.5]);
+    }
+
+    #[test]
+    fn set_volume_by_name() {
+        for line in [
+            "wiremix node set-volume --name foo 50 60",
+            "wiremix node set-volume 50 60 --name foo",
+        ] {
+            let (id, name, percent) =
+                target_values(line).split::<f32>("percent").unwrap();
+            assert_eq!(id, None);
+            assert_eq!(name.as_deref(), Some("foo"));
+            assert_eq!(percent, [50.0, 60.0]);
+        }
+    }
+
+    #[test]
+    fn balance_accepts_negative_values_before_flags() {
+        for line in [
+            "wiremix node balance 42 -0.3 --dry-run",
+            "wiremix node balance --name foo -0.3 --dry-run",
+        ] {
+            let opt = Opt::try_parse_from(line.split_whitespace()).unwrap();
+            assert!(opt.global.dry_run, "{line}");
+            let (_, _, balance) =
+                target_values(line).split_one::<f32>("balance").unwrap();
+            assert_eq!(balance, -0.3);
+        }
+    }
+
+    #[test]
+    fn set_profile_by_id_and_name() {
+        let (id, _, profile) = target_values("wiremix device set-profile 50 1")
+            .split_one::<i32>("profile index")
+            .unwrap();
+        assert_eq!((id, profile), (Some(ObjectId::from_raw_id(50)), 1));
+
+        let (id, name, profile) =
+            target_values("wiremix device set-profile --name foo 1")
+                .split_one::<i32>("profile index")
+                .unwrap();
+        assert_eq!((id, name.as_deref(), profile), (None, Some("foo"), 1));
+    }
+
+    #[test]
+    fn bad_target_values_are_usage_errors() {
+        for line in [
+            "wiremix node balance 42",
+            "wiremix node balance foo 0.5",
+            "wiremix node balance 42 loud",
+            "wiremix node balance 42 0.1 0.2",
+        ] {
+            let err = target_values(line)
+                .split_one::<f32>("balance")
+                .expect_err(line);
+            assert_eq!(err.exit_code(), ExitCode::Usage, "{line}");
+        }
+        assert!(require_finite("percent", &[50.0, f32::NAN]).is_err());
+    }
 }

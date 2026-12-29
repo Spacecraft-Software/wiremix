@@ -335,13 +335,15 @@ templates = [ "{node:media.name}" ]
 In addition to the TUI, wiremix exposes a noun-verb CLI for scripts and AI
 agents. Output mode is auto-detected (TTY → human; piped, `--json`, or
 `AI_AGENT`/`AGENT`/`CI` set → JSON), or forced with `--format
-json|jsonl|yaml|csv|explore` (`explore` is the TUI). stdout carries data only;
+json|jsonl|explore` (`explore` is the TUI). stdout carries data only;
 diagnostics and structured errors go to stderr; timestamps are ISO 8601 UTC.
 
 ```sh
 wiremix node list --json            # all playback/recording/device nodes
-wiremix node get <id> --json        # one node, with volumes/mute/peaks
+wiremix node get <id> --json        # one node, with volumes and mute
 wiremix node set-volume <id> 50     # set volume to 50%
+wiremix node set-volume --name @DEFAULT_SINK@ 50   # target by name
+wiremix node balance <id> -0.3      # shift balance to the left
 wiremix node mute <id> --toggle
 wiremix device list --json
 wiremix server info --json          # default sink/source, counts, remote
