@@ -328,6 +328,7 @@ mod tests {
 
     #[test]
     fn human_output_cannot_emit_escape_sequences() {
+        // Verifies: WMX-SRS-017
         let value = json!({ "name": "\u{1b}[31mred", "on": true });
         assert_eq!(fields(&value), "name: \\u{1b}[31mred\non: yes\n");
     }

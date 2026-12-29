@@ -8,3 +8,8 @@
 # and rewrites the working tree). A CRLF exception, if one is ever needed, is
 # pinned here as its own line (e.g. `*.bat text eol=crlf`), never left implicit.
 * text=auto eol=lf
+
+# These hold the checksum of the release archive, so they cannot be part of it.
+packaging/PKGBUILD export-ignore
+packaging/default.nix export-ignore
+packaging/guix.scm export-ignore

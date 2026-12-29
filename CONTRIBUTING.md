@@ -45,9 +45,7 @@ appreciated within the bounds set out below.
    support `--json`, emit the standard envelope, use the canonical exit codes,
    and surface structured errors on stderr (see the `spacecraft-cli-standard`
    and `spacecraft-agentic-cli` skills, and the manual). stdout is data only.
-4. **Run the full local gate** (inside `nix develop`):
-   `cargo fmt --all --check`, `cargo clippy --all-features --all-targets -- -D
-   warnings`, `cargo test --all-features --all-targets`, and `reuse lint`.
+4. **Run every check:** `nix develop -c sh scripts/check.sh`.
    PRs that don't pass CI will not be reviewed.
 5. **Add REUSE headers** to new files (two SPDX tags). New work is
    `GPL-3.0-or-later`; do not strip upstream `MIT OR Apache-2.0` headers from
@@ -73,10 +71,7 @@ preserve copyright notices, and pass the same freedoms downstream.
 
 ## Reporting Security Issues
 
-For security-sensitive bugs, do **not** open a public issue. Email
-&lt;Mohamed.Hammad@SpacecraftSoftware.org&gt; with details. A coordinated-disclosure
-window of 90 days from acknowledgment is the default; this can be shortened or
-lengthened by mutual agreement.
+Do **not** open a public issue for these. See [`SECURITY.md`](./SECURITY.md).
 
 ## License of Contributions
 

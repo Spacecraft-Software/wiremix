@@ -112,6 +112,7 @@ mod tests {
 
     #[test]
     fn sources_are_tried_in_order() {
+        // Verifies: WMX-SRS-015
         let resolve = |flag, env, config, hint| {
             let result = Accessibility::resolve(flag, env, config, hint);
             (result.enabled, result.source)

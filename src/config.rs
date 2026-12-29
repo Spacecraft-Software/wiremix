@@ -594,6 +594,7 @@ mod tests {
 
     #[test]
     fn unknown_field_config_file() {
+        // Verifies: WMX-SRS-013
         let config = r#"
         unknown = "unknown"
         "#;

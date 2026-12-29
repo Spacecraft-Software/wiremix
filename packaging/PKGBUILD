@@ -1,61 +1,46 @@
 # SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Maintainer: Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+#
+# Arch Linux package for wiremix (Steelbore Standard §5.5). Build it from this
+# directory with `makepkg`. scripts/release-archive.sh writes the checksum.
 
 pkgname=wiremix
 pkgver=0.11.0
 pkgrel=1
-pkgdesc="Dual-mode (TUI + agent-native CLI) mixer for PipeWire"
+pkgdesc='Mixer for PipeWire with a TUI and a command-line interface'
 arch=('x86_64' 'aarch64')
-url="https://Wiremix.SpacecraftSoftware.org/"
+url='https://Wiremix.SpacecraftSoftware.org/'
 license=('GPL-3.0-or-later')
-depends=('pipewire')
-makedepends=('rust' 'cargo' 'pkgconf' 'clang' 'texinfo')
-source=("$pkgname-$pkgver.tar.gz::https://github.com/Spacecraft-Software/wiremix/archive/refs/tags/v$pkgver.tar.gz")
-# Replace with the real checksum at release time:
-#   makepkg -g >> PKGBUILD     (or `updpkgsums`)
-sha256sums=('SKIP')
+depends=('gcc-libs' 'glibc' 'libpipewire')
+makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
+install=wiremix.install
+source=("https://github.com/UnbreakableMJ/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
 
 prepare() {
 	cd "$pkgname-$pkgver"
-	export RUSTUP_TOOLCHAIN=stable
-	cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+	cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 }
 
 build() {
 	cd "$pkgname-$pkgver"
-	export RUSTUP_TOOLCHAIN=stable
 	export CARGO_TARGET_DIR=target
-	cargo build --frozen --release --all-features
+	cargo build --frozen --release
 	make info
 }
 
 check() {
 	cd "$pkgname-$pkgver"
-	export RUSTUP_TOOLCHAIN=stable
-	cargo test --frozen --release --all-features
+	export CARGO_TARGET_DIR=target
+	# Not --release: the tests need overflow checks.
+	cargo test --frozen
 }
 
 package() {
 	cd "$pkgname-$pkgver"
-	install -Dm0755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
-	install -Dm0644 "doc/$pkgname.info" "$pkgdir/usr/share/info/$pkgname.info"
-	install -Dm0644 "$pkgname.desktop" \
-		"$pkgdir/usr/share/applications/$pkgname.desktop"
-	install -Dm0644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
-	install -Dm0644 wiremix.toml \
-		"$pkgdir/usr/share/doc/$pkgname/wiremix.toml"
-}
-
-post_install() {
-	install-info /usr/share/info/wiremix.info /usr/share/info/dir 2>/dev/null || true
-}
-
-post_upgrade() {
-	post_install
-}
-
-pre_remove() {
-	install-info --delete /usr/share/info/wiremix.info /usr/share/info/dir \
-		2>/dev/null || true
+	install -Dm755 target/release/wiremix -t "$pkgdir/usr/bin"
+	install -Dm644 doc/wiremix.info -t "$pkgdir/usr/share/info"
+	install -Dm644 wiremix.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 README.md wiremix.toml -t "$pkgdir/usr/share/doc/wiremix"
 }

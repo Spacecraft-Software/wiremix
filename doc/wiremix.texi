@@ -518,7 +518,7 @@ wiremix is maintained by Mohamed Hammad
 umbrella. See @url{https://Wiremix.SpacecraftSoftware.org/}.
 
 For security-sensitive issues, do not open a public report; email the
-maintainer. See the @file{CONTRIBUTING.md} file in the source repository for
+maintainer, as described in @file{SECURITY.md}. See the @file{CONTRIBUTING.md} file in the source repository for
 contribution guidelines.
 
 @bye

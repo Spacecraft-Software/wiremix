@@ -12,7 +12,15 @@ It is a `GPL-3.0-or-later` fork of upstream `wiremix` (MIT/Apache-2.0,
 Thomas Sowell). Rust, MSRV 1.88 (follows upstream), edition 2021; the dev shell
 uses the toolchain pinned in `rust-toolchain.toml`.
 
+**Assurance category: C** (Steelbore Standard §19). The needs, the reason for the
+category and the clauses we depart from are in `README.md`; the requirements are
+under *Requirements* below. Review the category in the same change if wiremix
+ever gains a network connection, a privileged operation or stored secrets.
+
 ## Build / test / lint (run inside `nix develop`)
+
+**Every check with one command:** `nix develop -c sh scripts/check.sh`. GitHub
+Actions is off on the fork, so run it before you commit.
 
 The build needs PipeWire dev libraries + `pkg-config` + a bindgen-capable
 toolchain. `nix develop` provides them; outside it the build fails at
@@ -30,7 +38,7 @@ nix develop -c cargo build --locked --features gui --bin wiremix-gui
 ```
 
 A single test: `cargo test <name>` (tests are inline `#[cfg(test)] mod tests`,
-no `tests/` dir). The TUI cannot be tested headless — `App` is tested against a
+plus `tests/cli.rs`). The TUI cannot be tested headless — `App` is tested against a
 mock `CommandSender` (`src/lib.rs` `mod mock`).
 
 ## Invariants — do not break these
@@ -109,12 +117,12 @@ nix develop -c reuse lint                                        # REUSE/SPDX mu
 RUSTDOCFLAGS=-D warnings nix develop -c cargo doc --locked --no-deps --document-private-items
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above plus `reuse lint` and
-`nixfmt -sw 80 --check` on `*.nix`. Clippy, doc, and reuse failures are hard
-errors — keep them clean.
+CI (`.github/workflows/ci.yml`) runs the same checks as `scripts/check.sh`; keep
+the two in step. `deny.toml` holds the license and advisory rules. An advisory may
+be ignored there only with a reason, and never if it is a vulnerability.
 
-Tests are inline `#[cfg(test)] mod tests` blocks (see `src/app.rs`); there is no
-`tests/` directory. The CLI itself can't be tested headless — `App` is tested
+Tests are inline `#[cfg(test)] mod tests` blocks (see `src/app.rs`); the CLI's
+are in `tests/cli.rs`. Nothing that needs PipeWire can be tested headless — `App` is tested
 against a mock `CommandSender` (`src/lib.rs` `mod mock`) fed synthetic
 `StateEvent`s.
 
@@ -268,6 +276,59 @@ as the TUI does. The TUI (`src/app.rs`) and CLI (`src/cli/`) are left untouched.
 The Slint `Theme` global holds the §11.1 role colors, which Rust fills in from the
 chosen palette. Do not use `std-widgets` controls: they bring their own colors.
 In both UIs, use `accent` and `focus` only for symbols, never for text; the `accessibility` Slint feature is enabled.
+
+## Requirements
+
+Identifiers are permanent and never reused; mark a withdrawn requirement
+`withdrawn` and keep its row. Add `// Verifies: WMX-SRS-nnn` to a test that proves
+one. `scripts/traceability.sh` fails if a requirement verified by test has no test,
+or a test names an unknown requirement.
+
+Priority: M mandatory, E expected. Method: T test, I inspection. `implemented`
+means that it works, but no repeatable check proves it: most of these need a live
+PipeWire server.
+
+| ID | Requirement | Rationale | Source | Pri | Method | Status |
+|---|---|---|---|---|---|---|
+| WMX-SRS-001 | When machine output is selected, each command that returns data at once shall write one JSON document with `metadata` and `data`. | One shape serves every caller. | NEED-002 | M | T | verified |
+| WMX-SRS-002 | The CLI shall write only result data to stdout. | Messages there break whatever reads it. | NEED-002 | M | T | verified |
+| WMX-SRS-003 | The CLI shall exit with the code that the CLI Standard §4 assigns to the outcome. | Scripts branch on the code. | NEED-002 | M | T | verified |
+| WMX-SRS-004 | When a command fails in machine mode, the CLI shall write a JSON error with a `hint` to stderr. | The caller learns the next step. | NEED-002 | M | T | verified |
+| WMX-SRS-005 | The CLI shall write timestamps in ISO 8601 UTC with `Z`. | Local time is ambiguous. | Standard §14 | M | T | verified |
+| WMX-SRS-006 | When `AI_AGENT` or `AGENT` is not empty, the CLI shall not ask questions. | An agent would hang. | NEED-002 | M | T | verified |
+| WMX-SRS-007 | `wiremix describe` shall list every command. | Agents learn the interface from it. | NEED-002 | M | T | verified |
+| WMX-SRS-008 | When `--dry-run` is given, the CLI shall not change the audio setup. | A preview has to be safe. | NEED-004 | M | T | implemented |
+| WMX-SRS-009 | When no PipeWire server can be reached, the CLI shall exit with an error. | Silence would look like success. | NEED-002 | M | T | verified |
+| WMX-SRS-010 | While `enforce_max_volume` is on, the TUI shall not raise a volume above the maximum. | It protects ears and speakers. | NEED-004 | M | T | verified |
+| WMX-SRS-011 | The TUI shall set volume, mute, balance, route, default device and device profile. | This is what a mixer is for. | NEED-001 | M | T | implemented |
+| WMX-SRS-012 | The CLI shall have a command for each change that the TUI can make. | Neither people nor agents lose features. | NEED-002 | M | I | implemented |
+| WMX-SRS-013 | When the configuration file has an unknown key, wiremix shall report an error. | A typing mistake does not go unnoticed. | NEED-001 | E | T | verified |
+| WMX-SRS-014 | The TUI shall show changes that other programs make. | Old values mislead. | NEED-001 | M | T | implemented |
+| WMX-SRS-015 | While nothing turns on accessible mode, wiremix shall leave it off. | The default look stays the same. | Standard §18.1 | M | T | verified |
+| WMX-SRS-016 | While accessible mode is on, the TUI shall print only what changed. | A screen reader reads everything again otherwise. | NEED-003 | M | T | verified |
+| WMX-SRS-017 | In tables and lists, the CLI shall not write control characters that come from PipeWire. | Another program could control the terminal. | NEED-004 | M | T | verified |
+| WMX-SRS-018 | When a name given to a command has control characters, the CLI shall reject it. | They are never meant. | CLI Standard §7 | M | T | verified |
+| WMX-SRS-019 | The Steelbore themes shall give text a contrast of at least 4.5:1. | Text has to be readable. | NEED-003 | M | T | verified |
+| WMX-SRS-020 | The test build shall have overflow checks on. | Tests miss wrapped arithmetic otherwise. | Standard §3.2.2 | M | T | verified |
+| WMX-SRS-021 | wiremix shall not open a network connection. | Privacy. | NEED-004 | M | I | implemented |
+
+## Releases
+
+This fork has no release yet. Upstream owns the tags up to `v0.11.0`, so a release
+needs a version of its own.
+
+1. Set the version in `Cargo.toml`, `doc/wiremix.texi` and `CHANGELOG.md`, and
+   commit.
+2. Run `sh scripts/release-archive.sh`. It builds `dist/wiremix-<version>.tar.gz`
+   and writes its checksum into `packaging/`. Commit that too; it does not change
+   the archive.
+3. Build all three packages (Standard §5.5), and an SBOM with `cargo cyclonedx`.
+4. Tag it, and attach the archive and the SBOM to the GitHub release. The packages
+   download the archive from there. Nothing is published to crates.io, where the
+   name belongs to upstream.
+
+When `Cargo.lock` changes, run `python3 scripts/guix-crates.py`. After any change
+outside `packaging/`, step 2 gives a new checksum.
 
 ## Claude Code
 

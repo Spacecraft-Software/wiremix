@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Tests for the CLI's pure logic (no PipeWire connection required).
+//! Tests for the CLI. None of them needs a PipeWire server.
 
-use serde_json::json;
+use std::process::{Command, Output};
+
+use serde_json::{json, Value};
 
 use wiremix::cli::envelope::{self, Response};
 use wiremix::cli::error::{AppError, ErrorCode, ExitCode};
@@ -36,6 +38,7 @@ fn fields_projection_keeps_only_requested() {
 
 #[test]
 fn exit_code_mapping() {
+    // Verifies: WMX-SRS-003
     assert_eq!(ExitCode::NotFound.code(), 3);
     assert_eq!(ErrorCode::NotFound.exit(), ExitCode::NotFound);
     assert_eq!(AppError::not_found("x").exit_code().code(), 3);
@@ -45,6 +48,7 @@ fn exit_code_mapping() {
 
 #[test]
 fn timestamp_is_iso8601_utc_seconds() {
+    // Verifies: WMX-SRS-005
     let stamp = envelope::now();
     assert_eq!(
         stamp.len(),
@@ -57,6 +61,7 @@ fn timestamp_is_iso8601_utc_seconds() {
 
 #[test]
 fn envelope_attribution() {
+    // Verifies: WMX-SRS-001
     let response = Response::new("wiremix server info", json!({ "ok": true }))
         .with_attribution();
     assert_eq!(response.metadata.tool, "wiremix");
@@ -76,6 +81,7 @@ fn schema_is_draft_2020_12() {
 
 #[test]
 fn describe_lists_every_command() {
+    // Verifies: WMX-SRS-007
     let describe = schema::describe();
     assert_eq!(describe["tool"], "wiremix");
     assert_eq!(
@@ -85,4 +91,55 @@ fn describe_lists_every_command() {
             .len(),
         19
     );
+}
+
+/// Runs wiremix as an agent would, where no PipeWire server can be found.
+fn run_as_agent(args: &[&str]) -> Output {
+    let empty = env!("CARGO_TARGET_TMPDIR");
+    Command::new(env!("CARGO_BIN_EXE_wiremix"))
+        .args(args)
+        .env_clear()
+        .env("AI_AGENT", "some-agent_1.0")
+        .env("XDG_RUNTIME_DIR", empty)
+        .env("XDG_CONFIG_HOME", empty)
+        .env("HOME", empty)
+        .output()
+        .expect("wiremix starts")
+}
+
+/// Checks that a command only reported an error, and returns it.
+fn only_error(output: &Output, exit_code: i32) -> Value {
+    assert_eq!(output.status.code(), Some(exit_code));
+    assert!(output.stdout.is_empty(), "errors do not belong on stdout");
+    let mut report: Value =
+        serde_json::from_slice(&output.stderr).expect("one JSON document");
+    let error = report["error"].take();
+    assert_eq!(error["exit_code"], exit_code);
+    assert!(error["hint"].as_str().is_some_and(|hint| !hint.is_empty()));
+    error
+}
+
+#[test]
+fn agents_get_an_error_instead_of_a_question() {
+    // Verifies: WMX-SRS-002, WMX-SRS-004, WMX-SRS-006
+    let error = only_error(&run_as_agent(&["node", "mute"]), 2);
+    assert_eq!(error["code"], "MISSING_ARGUMENT");
+    only_error(&run_as_agent(&["--interactive"]), 2);
+}
+
+#[test]
+fn a_missing_server_is_an_error() {
+    // Verifies: WMX-SRS-002, WMX-SRS-004, WMX-SRS-009
+    only_error(&run_as_agent(&["node", "list"]), 1);
+}
+
+/// Steelbore Standard §3.2.2: without overflow checks, the other tests cannot
+/// notice arithmetic that wraps around.
+#[test]
+fn overflow_checks_are_on() {
+    // Verifies: WMX-SRS-020
+    let wrapped = std::panic::catch_unwind(|| {
+        std::hint::black_box(u8::MAX) + std::hint::black_box(1u8)
+    });
+    assert!(wrapped.is_err(), "overflow checks are off in this build");
 }

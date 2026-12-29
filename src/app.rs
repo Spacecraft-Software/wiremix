@@ -1185,6 +1185,7 @@ mod tests {
 
     #[test]
     fn volume_limit_at_max() {
+        // Verifies: WMX-SRS-010
         let wirehose = mock::WirehoseHandle::default();
         let mut app = fixture(&wirehose);
         app.config.max_volume_percent = 100.0;
@@ -1227,6 +1228,7 @@ mod tests {
 
     #[test]
     fn volume_limit_below_max() {
+        // Verifies: WMX-SRS-010
         let wirehose = mock::WirehoseHandle::default();
         let mut app = fixture(&wirehose);
         app.config.max_volume_percent = 105.0;

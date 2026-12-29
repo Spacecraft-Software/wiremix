@@ -11,12 +11,14 @@ authors = [
 ]
 description = "A dual-mode (TUI + agent-native CLI) mixer for PipeWire"
 readme = "README.md"
-repository = "https://github.com/Spacecraft-Software/wiremix"
+repository = "https://github.com/UnbreakableMJ/wiremix"
 license = "GPL-3.0-or-later"
 categories = ["command-line-utilities", "multimedia::audio"]
 keywords = ["mixer", "pipewire", "volume", "audio", "tui"]
 edition = "2021"
 rust-version = "1.88.0"
+# The crates.io name belongs to upstream.
+publish = false
 include = [
     "src/**/*",
     "Cargo.toml",

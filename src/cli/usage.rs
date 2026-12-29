@@ -180,6 +180,7 @@ mod tests {
 
     #[test]
     fn names_reject_control_characters_and_empty_text() {
+        // Verifies: WMX-SRS-018
         for name in ["", "a\u{1b}b"] {
             let line = ["wiremix", "node", "get", "--name", name];
             assert!(command().try_get_matches_from(line).is_err());

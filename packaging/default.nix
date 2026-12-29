@@ -1,64 +1,90 @@
 # SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Standalone Nix derivation for wiremix (Standard §5.5). The repo's flake.nix /
-# package.nix cover the dev/build flow; this file packages a tagged release.
+# Nix package for wiremix (Steelbore Standard §5.5). By itself it builds the
+# release archive. The flake passes `localSrc` to build the working tree, and
+# `withGui` to add the desktop app.
 #
-# Build:  nix-build packaging/default.nix
-# At release time, replace `version` and the fetchFromGitHub `hash`.
+# Build:  nix-build -E 'with import <nixpkgs> { }; callPackage ./packaging { }'
 
 {
   lib,
   rustPlatform,
-  fetchFromGitHub,
+  fetchurl,
   pkg-config,
   pipewire,
-  clang,
   texinfo,
+  fontconfig,
+  libx11,
+  libxcb,
+  libxcursor,
+  libxi,
+  libxkbcommon,
+  libxrandr,
+  wayland,
+  localSrc ? null,
+  withGui ? false,
 }:
-
-rustPlatform.buildRustPackage rec {
+let
+  # The desktop app loads these while it runs, so the linker does not see them.
+  guiLibraries = [
+    fontconfig
+    libx11
+    libxcb
+    libxcursor
+    libxi
+    libxkbcommon
+    libxrandr
+    wayland
+  ];
+in
+rustPlatform.buildRustPackage (finalAttrs: {
   pname = "wiremix";
   version = "0.11.0";
 
-  src = fetchFromGitHub {
-    owner = "Spacecraft-Software";
-    repo = "wiremix";
-    rev = "v${version}";
-    # Replace at release time:
-    #   nix-prefetch-github Spacecraft-Software wiremix --rev v${version}
-    hash = lib.fakeHash;
-  };
+  src =
+    if localSrc != null then
+      localSrc
+    else
+      fetchurl {
+        url = "https://github.com/UnbreakableMJ/wiremix/releases/download/v${finalAttrs.version}/wiremix-${finalAttrs.version}.tar.gz";
+        # Written by scripts/release-archive.sh.
+        hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+      };
 
-  # Use the committed Cargo.lock so no cargoHash is needed.
   cargoLock.lockFile = ../Cargo.lock;
 
   nativeBuildInputs = [
     pkg-config
     rustPlatform.bindgenHook
-    clang
     texinfo
   ];
-
   buildInputs = [ pipewire ];
 
-  buildFeatures = [ ];
+  buildFeatures = lib.optional withGui "gui";
+
+  # Tests need overflow checks (Steelbore Standard §3.2.2).
+  checkType = "debug";
 
   postBuild = ''
     make info
   '';
 
   postInstall = ''
-    install -Dm0644 doc/wiremix.info "$out/share/info/wiremix.info"
-    install -Dm0644 wiremix.desktop "$out/share/applications/wiremix.desktop"
+    install -Dm644 doc/wiremix.info -t $out/share/info
+    install -Dm644 wiremix.desktop -t $out/share/applications
+    install -Dm644 README.md wiremix.toml -t $out/share/doc/wiremix
+  '';
+
+  postFixup = lib.optionalString withGui ''
+    patchelf --add-rpath ${lib.makeLibraryPath guiLibraries} $out/bin/wiremix-gui
   '';
 
   meta = {
-    description = "Dual-mode (TUI + agent-native CLI) mixer for PipeWire";
+    description = "Mixer for PipeWire with a TUI and a command-line interface";
     homepage = "https://Wiremix.SpacecraftSoftware.org/";
     license = lib.licenses.gpl3Plus;
-    maintainers = [ ];
     mainProgram = "wiremix";
     platforms = lib.platforms.linux;
   };
-}
+})

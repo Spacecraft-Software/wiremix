@@ -453,6 +453,7 @@ mod tests {
 
     #[test]
     fn palette_themes_are_readable() {
+        // Verifies: WMX-SRS-019
         for slug in palette::slugs().filter(|slug| *slug != palette::MONO) {
             let theme = Theme::builtin(slug).unwrap();
             let check = |style: Style, minimum: f64| {

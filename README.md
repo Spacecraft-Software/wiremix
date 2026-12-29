@@ -42,7 +42,28 @@ dependencies:
 * Debian: `sudo apt install libpipewire-0.3-dev pkg-config clang` (you will
   also need to install a somewhat recent Rust toolchain - rustup is one way)
 
-Then install wiremix with `cargo install wiremix`
+Then build this fork from a copy of the repository:
+
+```sh
+cargo build --release
+install -Dm755 target/release/wiremix ~/.local/bin/wiremix
+```
+
+The packages above and `cargo install wiremix` give you the upstream version,
+without the changes in this fork.
+
+### Packages of this fork
+
+With Nix, run it from a copy of the repository:
+
+```sh
+nix run .                               # TUI and commands
+nix shell .#wiremix-gui -c wiremix-gui  # with the desktop app
+```
+
+`packaging/` has package definitions for Nix, GNU Guix and Arch Linux. They
+download a release archive, so they work once this fork has a release. The Guix
+and Arch packages do not include the desktop app.
 
 ## Quick Start
 
@@ -431,6 +452,9 @@ cargo build  --release --features gui --bin wiremix-gui
 cargo run    --features gui --bin wiremix-gui
 ```
 
+Built this way, it needs the fontconfig, xkbcommon and X11 or Wayland libraries
+where the system can find them. The Nix package takes care of that.
+
 The `gui` feature has the same minimum as the TUI and CLI: **Rust ≥ 1.88**.
 
 ## Project Posture
@@ -441,6 +465,40 @@ and no liability, and **not** declared general-use. Contributions are welcome
 but accepted at the maintainer's sole discretion; forking under
 GPL-3.0-or-later is encouraged. See [`NOTICE.md`](./NOTICE.md) and
 [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+
+Only the latest release gets fixes, as time allows. Report security problems as
+described in [`SECURITY.md`](./SECURITY.md).
+
+**Assurance category: C (standard).** When wiremix fails, the effect can be seen
+and heard, touches only the audio setup, and is undone by setting it again.
+
+### Needs
+
+- **WMX-NEED-001:** A person at a Linux computer can see and change volumes,
+  routing, default devices and device profiles from a terminal.
+- **WMX-NEED-002:** Scripts and AI agents can do the same without a person, and
+  can tell success from failure.
+- **WMX-NEED-003:** People who use a screen reader, high contrast or only the
+  keyboard can do the same.
+- **WMX-NEED-004:** wiremix changes nothing that it was not asked to change, and
+  sends nothing over the network.
+
+The requirements that follow from these are in [`AGENTS.md`](./AGENTS.md).
+
+### Compliance
+
+Conforms to The Steelbore Standard v2.26 — Category C, tailored (see the table).
+
+| Clause | Status | Reason | Date |
+| ------ | ------ | ------ | ---- |
+| §5.5 Packages | tailored | The checksums are those of an archive built from this source. It can be downloaded only once there is a release. | 2026-12-30 |
+| §10 Key bindings | tailored | The TUI's keys can be changed. The desktop app uses only the usual keys for its controls, and they are fixed. | 2026-12-30 |
+| §12 Fonts | tailored | The desktop app uses the system's font, and a terminal chooses its own. | 2026-12-30 |
+| §13 Component system | tailored | The desktop app draws its own few controls, because the ones that come with Slint bring their own colors. | 2026-12-30 |
+| §19.2 Declaration | tailored | The category is declared here and in `AGENTS.md`, but not yet in the umbrella's `PROJECTS.md`. | 2026-12-30 |
+| §22 Budgets | tailored | None are set. Nobody has reported wiremix as slow or large. | 2026-12-30 |
+| §23.2 Interface control document | tailored | The manual describes the commands and `wiremix schema` prints their schema. There is no separate document with versions. | 2026-12-30 |
+| §24.3, §25.3 SBOM and release manifest | not applicable | This fork has no release yet. | 2026-12-30 |
 
 ## Maintainer
 

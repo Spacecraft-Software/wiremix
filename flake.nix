@@ -45,6 +45,9 @@
               reuse # REUSE/SPDX lint (Standard §4.3)
               texinfo # makeinfo / texi2pdf for the manual (Standard §8)
               cargo-msrv
+              cargo-audit
+              cargo-deny
+              python3 # scripts/guix-crates.py
 
               pipewire
             ];
@@ -54,11 +57,12 @@
       packages = eachSystem (
         pkgs:
         let
-          package = pkgs.callPackage ./package.nix { };
+          package = pkgs.callPackage ./packaging { localSrc = self; };
         in
         {
           default = package;
           wiremix = package;
+          wiremix-gui = package.override { withGui = true; };
         }
       );
     };

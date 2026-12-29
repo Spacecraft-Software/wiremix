@@ -29,8 +29,7 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
-# Root GPL pointer for GitHub license detection. The canonical, REUSE-tracked
-# copy lives in LICENSES/GPL-3.0-or-later.txt; this is a verbatim duplicate.
+# The license text. LICENSES/GPL-3.0-or-later.txt is a link to it.
 [[annotations]]
 path = "LICENSE"
 precedence = "override"

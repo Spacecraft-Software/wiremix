@@ -605,6 +605,7 @@ mod tests {
 
     #[test]
     fn differences_are_described_once() {
+        // Verifies: WMX-SRS-016
         let id = ObjectId::from_raw_id;
         let old = Snapshot {
             tab: String::from("Playback, 1 of 5"),

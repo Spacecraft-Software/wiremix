@@ -42,8 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings.
 - Menus in the desktop app work with the keyboard.
 
+- `SECURITY.md`, an assurance category, a list of requirements, and
+  `scripts/check.sh`, which runs every check.
+- A Nix package of the desktop app, which finds the libraries it needs.
+
 ### Changed
 
+- Package definitions build a release archive of this fork, with its checksum.
 - Merged upstream changes up to 2026-10-16, including ratatui 0.30 and
   pipewire 0.10.
 - Minimum Rust version raised from 1.74.0 to 1.88.0, following upstream.
@@ -83,8 +88,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README, manual and `SKILL.md` no longer list commands and output formats that
   do not exist.
 
+### Removed
+
+- The workflow that published to crates.io, where the name belongs to upstream.
+
 ### Security
 
+- Updated `zbus` to 5.19.2 and `zvariant` to 5.15.2 in the desktop app
+  (RUSTSEC-2026-0740, RUSTSEC-2026-0741), and `rustix` to 1.1.7
+  (RUSTSEC-2026-0486).
 - Updated `serde_json` to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650,
   RUSTSEC-2026-0659).
 
