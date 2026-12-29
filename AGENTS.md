@@ -66,7 +66,7 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
 ## Layout pointers
 
 - `src/wirehose/` — PipeWire wrapper (Session/State/commands/events).
-- `src/cli/` — one-shot machine CLI (output/envelope/error/dto/oneshot/schema).
+- `src/cli/` — one-shot machine CLI (see *The machine-readable CLI* below).
 - `src/app.rs` + widgets — the TUI.
 - `src/gui/` + `ui/main.slint` — optional Slint desktop GUI (`gui` feature);
   `build.rs` compiles the `.slint` only when that feature is on.
@@ -218,9 +218,12 @@ error), snapshots `State`, then either projects it to DTOs (reads) or sends a
 `Session` for clean shutdown. Modules: `output` (mode-detection cascade),
 `envelope` (`{metadata,data}`), `error` (`ExitCode` + `AppError` with runnable
 `hint`), `dto` (stable snake_case projections of `state` structs), `oneshot`
-(Session lifecycle), `schema` (`schema`/`describe`).
+(Session lifecycle), `schema` (`schema`/`describe` and per-provider tool
+definitions), `usage` (argument parsing; turns clap errors into `AppError`),
+`diagnostic` (all stderr output and the severity floor), `render` (tables, YAML,
+CSV). Emit messages only through `diagnostic::Reporter`.
 
-This is the project's reason-for-existing contract — see `AGENTS.md` for the
+This is the project's reason-for-existing contract — see *Invariants* for the
 exact output rules (stdout=data only, JSON envelope, exit codes, ISO 8601 UTC,
 agent-env detection). Unlike the TUI (which ignores PipeWire errors in release),
 the CLI **surfaces** errors with a non-zero exit and a structured stderr object.
@@ -247,5 +250,11 @@ lists cached at projection time, so no id round-trips through Slint's 32-bit
 `int`), each running a `View` command method against the live session. Capture
 streams for metering are started/stopped on `CaptureEligibility` events, exactly
 as the TUI does. The TUI (`src/app.rs`) and CLI (`src/cli/`) are left untouched.
-The Steelbore theme (Void Navy / Molten Amber, §11) is centralised in a Slint
+The Steelbore theme (Void Navy / Molten Amber, §11) is centralized in a Slint
 `Theme` global; the `accessibility` Slint feature is enabled.
+
+## Claude Code
+
+Load the `spacecraft-steelbore-standard`, `spacecraft-cli-standard`,
+`spacecraft-agentic-cli`, and `microsoft-rust-guidelines` skills before working
+here.
