@@ -53,6 +53,7 @@ terms of the Creative Commons Attribution-ShareAlike 4.0 International License
 * Introduction::                What wiremix is.
 * Invocation::                  Running wiremix and choosing a mode.
 * Interactive TUI::             The terminal user interface.
+* Interactive Prompt::          Typing commands, with questions and completion.
 * Command-Line Interface::      Noun-verb commands for scripts and agents.
 * Global Flags::                Flags accepted by every command.
 * JSON Output and Exit Codes::  The machine-readable contract.
@@ -165,6 +166,39 @@ right-click to set the default source/sink.
 Key bindings are fully configurable (@pxref{Configuration}). For a version that
 works with a screen reader, @pxref{Accessibility}.
 
+@node Interactive Prompt
+@chapter Interactive Prompt
+
+@samp{wiremix --interactive}, or @samp{wiremix -i}, opens a prompt that takes
+the commands of the next chapter, without @samp{wiremix} in front. A command
+that lacks something asks for it: nodes, devices, targets and profiles are
+chosen from a numbered list. Press @kbd{Enter} on an empty line to cancel.
+
+@example
+wiremix> node set-volume
+  1. Built-in Audio (output, 41%, default)
+  2. Firefox (playback, 100%)
+Which node? 1-2, or Enter to cancel: 2
+Volume in percent (now 100)? 60
+@end example
+
+@kbd{Tab} completes commands and options, and @kbd{Up} brings back earlier
+lines. @samp{help} lists the commands, @samp{help node set-volume} explains one,
+and @samp{exit} or @kbd{Ctrl+D} leaves. @kbd{Ctrl+C} stops @samp{node watch},
+@samp{device watch} and @samp{node meter} and returns to the prompt.
+
+Options given at the start, such as @option{--dry-run} or @option{--json}, apply
+to every line. With a command, @option{--interactive} asks for what that command
+lacks, runs it, and exits:
+
+@example
+wiremix -i node set-target
+@end example
+
+Questions need a terminal, so @option{--interactive} is an error in a pipe and
+for agents and CI. Without it, wiremix never asks: a command that lacks
+something fails with exit code 2.
+
 @node Command-Line Interface
 @chapter Command-Line Interface
 
@@ -183,15 +217,26 @@ accepts @samp{@@DEFAULT_SINK@@} and @samp{@@DEFAULT_SOURCE@@}.
 Nodes are streams and device endpoints --- anything with a volume you can set.
 
 @table @samp
-@item node list
+@item node list [--kind @var{kind}] [--name @var{text}]
 List controllable nodes (with @code{kind}, volumes, mute, default flags).
+@option{--kind} takes the name of a TUI tab: @samp{playback}, @samp{recording},
+@samp{output} or @samp{input}. @option{--name} filters by name or title.
+@item node watch [--kind @var{kind}] [--name @var{text}] [--duration @var{seconds}]
+List the nodes, then report every change, whichever program makes it. The
+@code{event} of each record is @samp{present}, @samp{added}, @samp{changed} or
+@samp{removed}, and @code{changed} names the fields that changed.
+@item node meter @var{id} [--duration @var{seconds}] [--interval @var{seconds}]
+Report the peak level of each channel, as an amplitude (@code{peaks}) and in
+decibels from -60 to 6 (@code{peaks_db}).
 @item node get @var{id}
 Show one node, including the @code{targets} it can be switched to.
 @item node set-volume @var{id} @var{percent}@dots{}
 Set a node's volume (100 = unity). One percentage applies to all channels; pass
-one per channel to set them independently.
+one per channel to set them independently. With @option{--relative}, change the
+volume by @var{percent}, which may be negative.
 @item node balance @var{id} @var{balance}
-Set a stereo node's balance, from -1.0 (left) through 0 to 1.0 (right).
+Set a stereo node's balance, from -1.0 (left) through 0 to 1.0 (right). With
+@option{--relative}, shift it by @var{balance}.
 @item node mute @var{id} [--on | --off | --toggle]
 Mute, unmute, or toggle a node. The default is to toggle.
 @item node set-default @var{id}
@@ -205,8 +250,10 @@ choices.
 @subheading devices
 
 @table @samp
-@item device list
+@item device list [--name @var{text}]
 List devices with their profiles.
+@item device watch [--name @var{text}] [--duration @var{seconds}]
+List the devices, then report every change, like @samp{node watch}.
 @item device get @var{id}
 Show one device: the active profile and all available profiles.
 @item device set-profile @var{id} @var{index}
@@ -232,6 +279,13 @@ tool-calling API instead.
 @item describe
 Print a capability manifest of the CLI.
 @end table
+
+@subheading Live commands
+
+@samp{node watch}, @samp{device watch} and @samp{node meter} run until
+@option{--duration} is over or you press @kbd{Ctrl+C}. In a terminal and with
+@samp{--format jsonl}, they write each record at once. The other formats are
+single documents that are written at the end, so they need @option{--duration}.
 
 @node Global Flags
 @chapter Global Flags
@@ -264,6 +318,10 @@ Render absolute time. Output is always ISO 8601 UTC regardless.
 NUL-terminate output for filename-safe piping.
 @item --yes, --force
 Skip confirmation in non-interactive mode.
+@item --interactive, -i
+Open a prompt, or ask for what the command lacks (@pxref{Interactive Prompt}).
+@item --no-interactive
+Never ask for anything, and list the nodes instead of starting the TUI.
 @item --accessible, --no-accessible
 Turn accessible mode on or off (@pxref{Accessibility}).
 @item -h, --help
@@ -416,14 +474,18 @@ port: Speakers
 
 @subheading Without the TUI
 
-Every action also has a command, for scripts or a preferred shell:
+Every action also has a command, for scripts, a preferred shell, or the prompt
+(@pxref{Interactive Prompt}):
 
 @multitable @columnfractions .45 .55
 @headitem Action @tab Command
-@item Browse a tab @tab @samp{node list}, @samp{device list}
-@item Filter the list @tab @option{--name} on any node or device command
-@item Change the volume @tab @samp{node set-volume}
-@item Shift the balance @tab @samp{node balance}
+@item Browse a tab @tab @samp{node list --kind}, @samp{device list}
+@item Filter the list @tab @samp{node list --name}
+@item Follow changes @tab @samp{node watch}, @samp{device watch}
+@item Read the peak meters @tab @samp{node meter}
+@item Set the volume @tab @samp{node set-volume}
+@item Change the volume @tab @samp{node set-volume --relative}
+@item Shift the balance @tab @samp{node balance --relative}
 @item Toggle mute @tab @samp{node mute}
 @item Set the default device @tab @samp{node set-default}
 @item Choose a target or port @tab @samp{node set-target}

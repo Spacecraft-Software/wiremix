@@ -71,6 +71,10 @@ fn main() -> Result<()> {
         .unwrap_or_else(|code| std::process::exit(code.code()));
 
     let config = cli::check_flags(&opt.global, opt.command.as_ref())
+        .and_then(|()| match opt.global.interactive {
+            true => cli::interactive::check_available(),
+            false => Ok(()),
+        })
         .and_then(|()| load_config(&opt))
         .unwrap_or_else(|err| {
             let code = cli::fail(&err, &opt.global, opt.command.as_ref());
@@ -86,13 +90,22 @@ fn main() -> Result<()> {
     // Runs, prints, and exits without ever starting the TUI. The connection is
     // dropped inside `run`.
     let global = opt.global;
+    if global.interactive {
+        let code = match opt.command {
+            Some(command) => {
+                cli::interactive::run_command(command, &global, &config)
+            }
+            None => cli::interactive::run(&global, &config),
+        };
+        std::process::exit(code.code());
+    }
     let one_shot = match opt.command {
         Some(command) => Some((command, global.clone())),
         None if dump_events => None,
         None => cli::default_command(&global, &config),
     };
     if let Some((command, global)) = one_shot {
-        let code = cli::run(command, &global, config);
+        let code = cli::run(command, &global, &config);
         std::process::exit(code.code());
     }
 

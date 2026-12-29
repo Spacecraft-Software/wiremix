@@ -7,7 +7,7 @@
 use std::ffi::OsString;
 
 use clap::error::ErrorKind;
-use clap::{CommandFactory, FromArgMatches, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use serde_json::json;
 
 use crate::cli::diagnostic::Reporter;
@@ -22,6 +22,37 @@ pub fn command() -> clap::Command {
     schema::with_examples(Opt::command())
 }
 
+/// A command typed at the interactive prompt.
+#[derive(Parser, Debug)]
+#[clap(name = "wiremix", about = "Commands of the interactive prompt")]
+pub struct Line {
+    #[command(subcommand)]
+    pub command: super::Command,
+    #[command(flatten)]
+    pub global: GlobalArgs,
+}
+
+/// The parser of the interactive prompt.
+pub fn line_command() -> clap::Command {
+    schema::with_examples(Line::command())
+}
+
+/// Parse a line of the interactive prompt, preceded by the program name.
+/// `format` is the session's, for errors in lines without their own.
+///
+/// # Errors
+///
+/// Returns the exit code like [`parse`].
+pub fn parse_line(
+    args: &[OsString],
+    format: Option<Format>,
+) -> Result<Line, ExitCode> {
+    line_command()
+        .try_get_matches_from(args)
+        .and_then(|matches| Line::from_arg_matches(&matches))
+        .map_err(|e| report(&e, args, explicit_format(args).or(format)))
+}
+
 /// Parse `args`, which include the program name.
 ///
 /// # Errors
@@ -32,11 +63,14 @@ pub fn parse(args: &[OsString]) -> Result<Opt, ExitCode> {
     command()
         .try_get_matches_from(args)
         .and_then(|matches| Opt::from_arg_matches(&matches))
-        .map_err(|e| report(&e, args))
+        .map_err(|e| report(&e, args, explicit_format(args)))
 }
 
-fn report(err: &clap::Error, args: &[OsString]) -> ExitCode {
-    let format = explicit_format(args);
+fn report(
+    err: &clap::Error,
+    args: &[OsString],
+    format: Option<Format>,
+) -> ExitCode {
     match err.kind() {
         ErrorKind::DisplayVersion if format == Some(Format::Json) => {
             let version = env!("CARGO_PKG_VERSION");

@@ -12,6 +12,7 @@ use crate::cli::output::Format;
 use crate::cli::{DOCS_URL, MAINTAINER, TOOL, VERSION, WEBSITE};
 use crate::config::palette;
 
+#[derive(Clone, Copy)]
 struct Param {
     name: &'static str,
     /// JSON Schema primitive type.
@@ -54,13 +55,65 @@ const DEVICE_NAME_PARAM: Param = Param {
 };
 const DEVICE_TARGET_PARAMS: &[Param] = &[ID_PARAM, DEVICE_NAME_PARAM];
 
+const DURATION_PARAM: Param = Param {
+    name: "duration",
+    ty: "number",
+    required: false,
+    description: "Seconds until it stops. Required unless the format is \
+                  jsonl.",
+};
+const NODE_FILTER_PARAMS: [Param; 2] = [
+    Param {
+        name: "kind",
+        ty: "string",
+        required: false,
+        description: "Only playback, recording, output or input nodes.",
+    },
+    Param {
+        name: "name",
+        ty: "string",
+        required: false,
+        description: "Only nodes with this text in their name or title.",
+    },
+];
+const DEVICE_FILTER_PARAM: Param = Param {
+    name: "name",
+    ty: "string",
+    required: false,
+    description: "Only devices with this text in their title.",
+};
+
 const COMMANDS: &[Spec] = &[
     Spec {
         name: "node list",
         summary: "List controllable nodes (streams and device endpoints).",
         kind: "read",
-        params: &[],
+        params: &NODE_FILTER_PARAMS,
         example: "wiremix node list --json",
+    },
+    Spec {
+        name: "node watch",
+        summary: "List nodes, then report every change as it happens.",
+        kind: "read",
+        params: &[NODE_FILTER_PARAMS[0], NODE_FILTER_PARAMS[1], DURATION_PARAM],
+        example: "wiremix node watch --duration 5 --json",
+    },
+    Spec {
+        name: "node meter",
+        summary: "Report a node's peak level at regular intervals.",
+        kind: "read",
+        params: &[
+            ID_PARAM,
+            NAME_PARAM,
+            DURATION_PARAM,
+            Param {
+                name: "interval",
+                ty: "number",
+                required: false,
+                description: "Seconds between readings (default 0.1).",
+            },
+        ],
+        example: "wiremix node meter 42 --duration 2 --json",
     },
     Spec {
         name: "node get",
@@ -78,6 +131,14 @@ const COMMANDS: &[Spec] = &[
             ID_PARAM,
             NAME_PARAM,
             Param {
+                name: "relative",
+                ty: "boolean",
+                required: false,
+                description:
+                    "Change the volume by this many percent, which may be \
+                              negative, instead of setting it.",
+            },
+            Param {
                 name: "percent",
                 ty: "number",
                 required: true,
@@ -94,6 +155,13 @@ const COMMANDS: &[Spec] = &[
         params: &[
             ID_PARAM,
             NAME_PARAM,
+            Param {
+                name: "relative",
+                ty: "boolean",
+                required: false,
+                description:
+                    "Shift the balance by this much instead of setting it.",
+            },
             Param {
                 name: "balance",
                 ty: "number",
@@ -159,8 +227,15 @@ const COMMANDS: &[Spec] = &[
         name: "device list",
         summary: "List devices with their profiles.",
         kind: "read",
-        params: &[],
+        params: &[DEVICE_FILTER_PARAM],
         example: "wiremix device list --json",
+    },
+    Spec {
+        name: "device watch",
+        summary: "List devices, then report every change as it happens.",
+        kind: "read",
+        params: &[DEVICE_FILTER_PARAM, DURATION_PARAM],
+        example: "wiremix device watch --duration 5 --json",
     },
     Spec {
         name: "device get",
@@ -266,6 +341,16 @@ const GLOBAL_FLAGS: &[(&str, &str)] = &[
         "Render absolute time (output is always UTC).",
     ),
     ("--print0 / -0", "NUL-terminate output for safe piping."),
+    (
+        "--interactive / -i",
+        "Open a command prompt, or ask for whatever the command needs. Only \
+         in a terminal, never for agents.",
+    ),
+    (
+        "--no-interactive",
+        "Never ask for anything, and list the nodes instead of starting the \
+         TUI.",
+    ),
     ("--yes / --force", "Skip confirmation in non-TTY mode."),
     (
         "--accessible / --no-accessible",
@@ -403,6 +488,11 @@ pub fn render(
             one
         }
     })
+}
+
+/// The name and summary of every command.
+pub fn summaries() -> impl Iterator<Item = (&'static str, &'static str)> {
+    COMMANDS.iter().map(|spec| (spec.name, spec.summary))
 }
 
 /// `node list` as a tool name: `wiremix_node_list`.

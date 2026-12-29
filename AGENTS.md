@@ -62,6 +62,12 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
   §18). `src/config/accessibility.rs` decides it once. The line-by-line TUI
   (`src/app/linear.rs`) reuses the `Action`s and `Handle` of `src/app.rs`: a new
   action needs a line in `Snapshot` or an answer in `reply`, and a CLI command.
+- **Everything the TUI can do has a command, and only `-i` asks questions.**
+  `src/cli/interactive.rs` fills in a `Command` and hands it to the one-shot
+  code, so it needs no features of its own. A new required argument goes into
+  `missing` in `src/cli/mod.rs`, not into clap, or the prompt cannot ask for it.
+- **Never call `pipewire::deinit()`.** It works once per process, and the prompt
+  opens a session per command.
 - **REUSE/SPDX on every file.** New files: `GPL-3.0-or-later` + Mohamed Hammad
   copyright. Do not strip upstream `MIT OR Apache-2.0` headers from files you
   don't substantially rewrite. `reuse lint` must pass.
@@ -227,7 +233,8 @@ error), snapshots `State`, then either projects it to DTOs (reads) or sends a
 (Session lifecycle), `schema` (`schema`/`describe` and per-provider tool
 definitions), `usage` (argument parsing; turns clap errors into `AppError`),
 `diagnostic` (all stderr output and the severity floor), `render` (tables, YAML,
-CSV). Emit messages only through `diagnostic::Reporter`.
+CSV), `live` (`watch` and `meter`, which stream), `interactive` (the `-i`
+prompt). Emit messages only through `diagnostic::Reporter`.
 
 This is the project's reason-for-existing contract — see *Invariants* for the
 exact output rules (stdout=data only, JSON envelope, exit codes, ISO 8601 UTC,

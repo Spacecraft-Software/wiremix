@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::cli::error::{AppError, ErrorCode};
-use crate::wirehose::state::State;
+use crate::wirehose::state::{CaptureEligibility, State};
 use crate::wirehose::{Event, Session};
 
 /// How long to wait for PipeWire's initial state enumeration. Generous enough
@@ -85,6 +85,47 @@ impl Connection {
     /// The command sink, for issuing writes (`CommandSender`).
     pub fn sender(&self) -> &dyn crate::wirehose::CommandSender {
         &self.session
+    }
+
+    /// Wait up to `timeout` for something to happen, then apply it together
+    /// with whatever directly follows, so that one action is seen as one
+    /// change. Returns the nodes whose peak capture has to change, or `None`
+    /// if nothing happened.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the PipeWire thread has stopped.
+    pub fn poll(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<Option<Vec<CaptureEligibility>>, AppError> {
+        // A busy graph must not hold up the caller for long.
+        const BURST: Duration = Duration::from_millis(100);
+        const GAP: Duration = Duration::from_millis(15);
+
+        let mut captures = Vec::new();
+        let mut burst_end = None;
+        loop {
+            let wait = burst_end.map_or(timeout, |end: Instant| {
+                GAP.min(end.saturating_duration_since(Instant::now()))
+            });
+            match self.rx.recv_timeout(wait) {
+                Ok(Event::State(event)) => {
+                    captures.extend(self.state.update(event));
+                    burst_end.get_or_insert_with(|| Instant::now() + BURST);
+                }
+                // Errors here are about objects that vanished meanwhile.
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    return Ok(burst_end.map(|_| captures));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(AppError::unavailable(
+                        "PipeWire monitor thread stopped unexpectedly",
+                    ));
+                }
+            }
+        }
     }
 
     /// After issuing a write, pump the resulting events into the snapshot: wait

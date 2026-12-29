@@ -34,9 +34,13 @@ impl ExitCode {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     Usage,
+    /// A command needs a target or value that was not given.
+    MissingArgument,
     NotFound,
     Permission,
     Conflict,
+    /// The user backed out of a question.
+    Canceled,
     Unavailable,
     Timeout,
     Config,
@@ -47,11 +51,12 @@ impl ErrorCode {
     /// The exit code paired with this error class.
     pub fn exit(self) -> ExitCode {
         match self {
-            ErrorCode::Usage => ExitCode::Usage,
+            ErrorCode::Usage | ErrorCode::MissingArgument => ExitCode::Usage,
             ErrorCode::NotFound => ExitCode::NotFound,
             ErrorCode::Permission => ExitCode::Permission,
             ErrorCode::Conflict => ExitCode::Conflict,
-            ErrorCode::Unavailable
+            ErrorCode::Canceled
+            | ErrorCode::Unavailable
             | ErrorCode::Timeout
             | ErrorCode::Config
             | ErrorCode::Internal => ExitCode::Failure,
@@ -62,10 +67,11 @@ impl ErrorCode {
     /// the error supplies a better one.
     fn default_hint(self) -> &'static str {
         match self {
-            ErrorCode::Usage => "wiremix --help",
+            ErrorCode::Usage | ErrorCode::MissingArgument => "wiremix --help",
             ErrorCode::NotFound
             | ErrorCode::Permission
-            | ErrorCode::Conflict => "wiremix node list --json",
+            | ErrorCode::Conflict
+            | ErrorCode::Canceled => "wiremix node list --json",
             ErrorCode::Unavailable | ErrorCode::Timeout => {
                 "systemctl --user status pipewire"
             }

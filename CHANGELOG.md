@@ -31,6 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of tables, and high-contrast colors.
 - `node set-target` routes a stream or switches a device port, and `node get`
   lists the possible `targets`.
+- An interactive command prompt, `--interactive` or `-i`, with completion and
+  questions for whatever a command lacks. `--no-interactive` rules out both
+  questions and the TUI.
+- `node watch` and `device watch` report changes as they happen, and `node meter`
+  reports peak levels.
+- `--relative` for `node set-volume` and `node balance`, and `--kind` and
+  `--name` filters for lists.
 - The desktop app follows the desktop's high-contrast and reduced-motion
   settings.
 - Menus in the desktop app work with the keyboard.
@@ -54,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without a subcommand, wiremix prints the node list as JSON, with a warning,
   where the TUI cannot run. It used to crash or print only a notice.
 - `--verbose` and `--quiet` can no longer be combined.
+- A missing id or value is reported as `MISSING_ARGUMENT` instead of `USAGE`. The
+  exit code is still 2.
 
 ### Fixed
 

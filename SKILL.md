@@ -17,7 +17,8 @@ scripts get a self-documenting noun-verb CLI with stable JSON output.
 ## Invocation & modes
 
 - `wiremix` (TTY) → interactive TUI. `wiremix --format explore` forces it.
-- `wiremix <noun> <verb> [--json]` → one-shot machine command.
+- `wiremix <noun> <verb> [--json]` → one-shot machine command. Never prompts.
+- `wiremix -i` → prompt for humans. Exits with 2 under an agent; do not use it.
 - Output auto-detects: piped / `--json` / `AI_AGENT|AGENT|CI` set → JSON;
   TTY → tables. `--format` also takes `yaml`, `csv` and `jsonl`. stdout = data
   only; errors are structured JSON on stderr with a
@@ -28,14 +29,17 @@ scripts get a self-documenting noun-verb CLI with stable JSON output.
 
 | Command | Kind | Effect |
 |---------|------|--------|
-| `node list` | read | List playback/recording/output/input nodes |
+| `node list [--kind K] [--name T]` | read | List nodes; `K` is playback, recording, output or input |
+| `node watch [--kind K] [--name T] --duration S` | read | Nodes, then every change during `S` seconds |
+| `node meter <id> --duration S` | read | Peak levels, as amplitude and dB |
 | `node get <id>` | read | One node: name, volumes, mute, media class |
-| `node set-volume <id> <pct...>` | write | Set volume: one percent for all channels, or one per channel |
-| `node balance <id> <balance>` | write | Set stereo balance (-1.0 left .. 1.0 right) |
+| `node set-volume <id> <pct...>` | write | Set volume: one percent for all channels, or one per channel; `--relative` changes it by `pct` |
+| `node balance <id> <balance>` | write | Set stereo balance (-1.0 left .. 1.0 right); `--relative` shifts it |
 | `node mute <id> [--on\|--off\|--toggle]` | write | Mute/unmute a node |
 | `node set-default <id>` | write | Set default sink/source |
 | `node set-target <id> <target>` | write | Route a stream to a node id or `default`, or pick a device port; `node get` lists `targets` |
 | `device list` / `device get <id>` | read | Devices and their profiles |
+| `device watch [--name T] --duration S` | read | Devices, then every change |
 | `device set-profile <id> <index>` | write | Switch device profile |
 | `link list` | read | PipeWire links (connections) |
 | `metadata list` / `metadata get [--name default]` | read | Metadata (e.g. defaults) |
@@ -55,6 +59,9 @@ definitions.
 
 ## Notes for agents
 
+- `watch` and `meter` need `--duration`, except with `--format jsonl`, which runs
+  until it is stopped.
+- `--relative` is not idempotent: do not retry it blindly.
 - Object IDs are PipeWire IDs and are **not stable across restarts**; `list`/
   `get` also surface `serial` and names — re-resolve targets by name when
   an ID misses (exit 3).

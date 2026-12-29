@@ -96,6 +96,10 @@ Options:
       --lazy-capture
           Only monitor peak levels of on-screen nodes (reduces CPU usage, but
           peaks appear with a slight delay)
+  -i, --interactive
+          Open a command prompt, or ask for whatever the given command needs
+      --no-interactive
+          Never ask for anything, and list the nodes instead of starting the TUI
       --accessible
           Turn on accessible mode: a line-by-line TUI for screen readers, lists
           instead of tables, and high contrast
@@ -365,6 +369,18 @@ It is off by default. The desktop app works with a screen reader and the
 keyboard, and follows the desktop's high-contrast and reduced-motion settings.
 The Accessibility chapter of the manual (`doc/wiremix.texi`) has the details.
 
+## Command line
+
+Everything the TUI does can also be done with commands, in two ways:
+
+- **Interactive:** `wiremix -i` opens a prompt with Tab completion. Leave
+  something out, and it asks: `node set-volume` lets you pick a node from a list
+  and then type the volume. `wiremix -i node set-volume` does that for one
+  command.
+- **Non-interactive:** `wiremix node set-volume 42 50` runs and exits, and never
+  asks. `--no-interactive` also keeps the TUI from starting when there is no
+  command.
+
 ## Machine-readable CLI
 
 In addition to the TUI, wiremix exposes a noun-verb CLI for scripts and AI
@@ -376,11 +392,15 @@ diagnostics and structured errors go to stderr; timestamps are ISO 8601 UTC.
 ```sh
 wiremix node list --json            # all playback/recording/device nodes
 wiremix node get <id> --json        # one node, with volumes and mute
+wiremix node list --kind playback --name firefox   # one tab, filtered
 wiremix node set-volume <id> 50     # set volume to 50%
+wiremix node set-volume <id> --relative -5   # 5% quieter
 wiremix node set-volume --name @DEFAULT_SINK@ 50   # target by name
 wiremix node balance <id> -0.3      # shift balance to the left
 wiremix node mute <id> --toggle
 wiremix node set-target <id> default   # route a stream; `node get` lists targets
+wiremix node watch --format jsonl   # one line per change, until Ctrl+C
+wiremix node meter <id> --duration 2 --json   # peak levels
 wiremix device list --json
 wiremix server info --json          # default sink/source, counts, remote
 wiremix node list --format csv      # also: yaml, jsonl

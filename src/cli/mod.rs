@@ -4,7 +4,8 @@
 //! The machine-readable noun-verb CLI (Spacecraft Software CLI Standard).
 //!
 //! This runs *alongside* the interactive TUI. `main` dispatches a subcommand
-//! here as a one-shot command; with no subcommand it runs the TUI. Everything
+//! here as a one-shot command; with no subcommand it runs the TUI, or with
+//! `--interactive` a prompt taking the same commands. Everything
 //! is built on the existing [`wirehose`](crate::wirehose) layer and the
 //! [`View`], so CLI and TUI agree on volume, routing, mute,
 //! and defaults.
@@ -13,6 +14,8 @@ pub mod diagnostic;
 pub mod dto;
 pub mod envelope;
 pub mod error;
+pub mod interactive;
+pub mod live;
 pub mod oneshot;
 pub mod output;
 pub mod render;
@@ -21,6 +24,7 @@ pub mod usage;
 
 use std::io::Write;
 use std::str::FromStr;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -29,7 +33,7 @@ use crate::config::accessibility::Accessibility;
 use crate::config::system_theme::Choice;
 use crate::config::Config;
 use crate::device_kind::DeviceKind;
-use crate::view::{Target, View, VolumeAdjustment};
+use crate::view::{Node, Target, View, VolumeAdjustment};
 use crate::wirehose::{media_class, ObjectId};
 
 use diagnostic::Reporter;
@@ -90,6 +94,14 @@ pub struct GlobalArgs {
     #[clap(short = '0', long, global = true)]
     pub print0: bool,
 
+    /// Open a command prompt, or ask for whatever the given command needs.
+    #[clap(short = 'i', long, global = true)]
+    pub interactive: bool,
+
+    /// Never ask for anything, and list the nodes instead of starting the TUI.
+    #[clap(long, global = true)]
+    pub no_interactive: bool,
+
     /// Skip confirmation in non-TTY mode.
     #[clap(long, global = true)]
     pub yes: bool,
@@ -148,9 +160,10 @@ pub enum Command {
     Describe,
 }
 
-/// How to identify a node: a numeric id, or `--name`.
+/// How to identify a node: a numeric id, or `--name`. `check_complete`
+/// reports it when neither is given.
 #[derive(clap::Args, Debug)]
-#[group(required = true, multiple = false)]
+#[group(multiple = false)]
 pub struct NodeTarget {
     /// PipeWire object id (see `node list`).
     #[clap(value_name = "ID")]
@@ -163,7 +176,7 @@ pub struct NodeTarget {
 
 /// How to identify a device: a numeric id, or `--name`.
 #[derive(clap::Args, Debug)]
-#[group(required = true, multiple = false)]
+#[group(multiple = false)]
 pub struct DeviceTarget {
     /// PipeWire object id (see `device list`).
     #[clap(value_name = "ID")]
@@ -189,10 +202,9 @@ pub struct TargetValues {
     pub name: Option<String>,
     /// The PipeWire object id (omit it with `--name`), then the value(s).
     #[clap(
-        num_args = 1..,
-        required = true,
+        num_args = 0..,
         allow_negative_numbers = true,
-        value_name = "ID> <VALUE"
+        value_name = "ID|VALUE"
     )]
     pub args: Vec<String>,
 }
@@ -206,7 +218,7 @@ impl TargetValues {
     ) -> Result<SplitTarget<Vec<T>>, AppError> {
         let mut args = self.args.into_iter();
         let id = if self.name.is_none() {
-            // clap guarantees at least one positional.
+            // `check_complete` guarantees at least one positional.
             let raw = args.next().unwrap_or_default();
             let id = raw.parse().map_err(|_| {
                 AppError::usage(format!("invalid object id {raw:?}"))
@@ -256,11 +268,75 @@ fn require_finite(value_name: &str, values: &[f32]) -> Result<(), AppError> {
     }
 }
 
+/// The TUI tab that a node belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Kind {
+    Playback,
+    Recording,
+    Output,
+    Input,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Playback => "playback",
+            Kind::Recording => "recording",
+            Kind::Output => "output",
+            Kind::Input => "input",
+        }
+    }
+}
+
+/// Which nodes to show.
+#[derive(clap::Args, Debug, Default)]
+pub struct NodeFilter {
+    /// Only this kind of node, as on the TUI's tabs.
+    #[clap(long, value_enum, value_name = "KIND")]
+    pub kind: Option<Kind>,
+    /// Only nodes with this text in their name or title (ignoring case).
+    #[clap(long, value_name = "TEXT", value_parser = output::parse_text)]
+    pub name: Option<String>,
+}
+
+/// Which devices to show.
+#[derive(clap::Args, Debug, Default)]
+pub struct DeviceFilter {
+    /// Only devices with this text in their title (ignoring case).
+    #[clap(long, value_name = "TEXT", value_parser = output::parse_text)]
+    pub name: Option<String>,
+}
+
 #[derive(clap::Subcommand, Debug)]
 pub enum NodeCmd {
     /// List controllable nodes.
-    List,
+    List {
+        #[clap(flatten)]
+        filter: NodeFilter,
+    },
+    /// List nodes, then report every change until --duration or Ctrl+C.
+    Watch {
+        #[clap(flatten)]
+        filter: NodeFilter,
+        /// Stop after this many seconds.
+        #[clap(long, value_name = "SECONDS", value_parser = live::parse_seconds)]
+        duration: Option<Duration>,
+    },
+    /// Show a node's peak level until --duration or Ctrl+C.
+    #[clap(override_usage = "wiremix node meter [OPTIONS] \
+                              <ID|--name <NAME>>")]
+    Meter {
+        #[clap(flatten)]
+        target: NodeTarget,
+        /// Stop after this many seconds.
+        #[clap(long, value_name = "SECONDS", value_parser = live::parse_seconds)]
+        duration: Option<Duration>,
+        /// Time between readings (default: 0.1, or 1 in accessible mode).
+        #[clap(long, value_name = "SECONDS", value_parser = live::parse_seconds)]
+        interval: Option<Duration>,
+    },
     /// Show one node.
+    #[clap(override_usage = "wiremix node get [OPTIONS] <ID|--name <NAME>>")]
     Get {
         #[clap(flatten)]
         target: NodeTarget,
@@ -270,6 +346,9 @@ pub enum NodeCmd {
     #[clap(override_usage = "wiremix node set-volume [OPTIONS] \
                               <ID|--name <NAME>> <PERCENT>...")]
     SetVolume {
+        /// Change the volume by PERCENT, which may be negative.
+        #[clap(long)]
+        relative: bool,
         #[clap(flatten)]
         args: TargetValues,
     },
@@ -277,10 +356,14 @@ pub enum NodeCmd {
     #[clap(override_usage = "wiremix node balance [OPTIONS] \
                               <ID|--name <NAME>> <BALANCE>")]
     Balance {
+        /// Shift the balance by BALANCE (negative is left).
+        #[clap(long)]
+        relative: bool,
         #[clap(flatten)]
         args: TargetValues,
     },
     /// Mute, unmute, or toggle a node (default: toggle).
+    #[clap(override_usage = "wiremix node mute [OPTIONS] <ID|--name <NAME>>")]
     Mute {
         #[clap(flatten)]
         target: NodeTarget,
@@ -295,6 +378,8 @@ pub enum NodeCmd {
         toggle: bool,
     },
     /// Set a node as the default sink or source.
+    #[clap(override_usage = "wiremix node set-default [OPTIONS] \
+                              <ID|--name <NAME>>")]
     SetDefault {
         #[clap(flatten)]
         target: NodeTarget,
@@ -312,8 +397,21 @@ pub enum NodeCmd {
 #[derive(clap::Subcommand, Debug)]
 pub enum DeviceCmd {
     /// List devices.
-    List,
+    List {
+        #[clap(flatten)]
+        filter: DeviceFilter,
+    },
+    /// List devices, then report every change until --duration or Ctrl+C.
+    Watch {
+        #[clap(flatten)]
+        filter: DeviceFilter,
+        /// Stop after this many seconds.
+        #[clap(long, value_name = "SECONDS", value_parser = live::parse_seconds)]
+        duration: Option<Duration>,
+    },
     /// Show one device.
+    #[clap(override_usage = "wiremix device get [OPTIONS] \
+                              <ID|--name <NAME>>")]
     Get {
         #[clap(flatten)]
         target: DeviceTarget,
@@ -352,7 +450,18 @@ pub enum ServerCmd {
 
 /// Run a one-shot CLI command and return the process exit code. The PipeWire
 /// connection is dropped (cleanly shutting down its thread) before returning.
-pub fn run(command: Command, global: &GlobalArgs, config: Config) -> ExitCode {
+pub fn run(command: Command, global: &GlobalArgs, config: &Config) -> ExitCode {
+    execute(command, global, config, true)
+}
+
+/// Run a command. `report_settings` is off for the commands of an interactive
+/// session, which reports the theme and accessible mode once.
+fn execute(
+    command: Command,
+    global: &GlobalArgs,
+    config: &Config,
+    report_settings: bool,
+) -> ExitCode {
     let command_str = command_label(&command);
     let (mode, fallback) = match output::resolve(global.json, global.format) {
         Resolved::Output(mode) => (mode, None),
@@ -383,10 +492,12 @@ pub fn run(command: Command, global: &GlobalArgs, config: Config) -> ExitCode {
         warn_no_tui(&reporter, reason);
     }
     reporter.info("OUTPUT_MODE", &format!("output mode is `{mode:?}`"));
-    report_theme(&reporter, &config.theme_choice);
-    report_accessibility(&reporter, &config.accessibility);
+    if report_settings {
+        report_theme(&reporter, &config.theme_choice);
+        report_accessibility(&reporter, &config.accessibility);
+    }
 
-    match dispatch(command, global, &config, &command_str) {
+    match dispatch(command, global, config, &reporter) {
         Ok(value) => {
             emit_ok(value, &reporter, global, config.accessibility.enabled)
         }
@@ -445,9 +556,14 @@ pub fn default_command(
     global: &GlobalArgs,
     config: &Config,
 ) -> Option<(Command, GlobalArgs)> {
-    let command = Command::Node(NodeCmd::List);
+    let command = Command::Node(NodeCmd::List {
+        filter: NodeFilter::default(),
+    });
     let explore = global.format == Some(output::Format::Explore);
-    if global.json || (global.format.is_some() && !explore) {
+    if global.no_interactive
+        || global.json
+        || (global.format.is_some() && !explore)
+    {
         return Some((command, global.clone()));
     }
     let linear = config.accessibility.enabled;
@@ -482,6 +598,18 @@ pub fn check_flags(
             "`--accessible` and `--no-accessible` cannot be used together",
         ));
     }
+    if global.interactive && global.no_interactive {
+        return Err(AppError::usage(
+            "`--interactive` and `--no-interactive` cannot be used together",
+        ));
+    }
+    let explore = global.format == Some(output::Format::Explore);
+    if explore && (global.interactive || global.no_interactive) {
+        return Err(AppError::usage(
+            "`--format explore` is the TUI and cannot be combined with \
+             `--interactive` or `--no-interactive`",
+        ));
+    }
     let schema_only = global.format.is_some_and(|f| f.is_schema_only());
     if schema_only && !matches!(command, Some(Command::Schema { .. })) {
         return Err(AppError::usage(
@@ -509,7 +637,9 @@ pub fn fail(
 fn command_label(command: &Command) -> String {
     let verb = match command {
         Command::Node(c) => match c {
-            NodeCmd::List => "node list",
+            NodeCmd::List { .. } => "node list",
+            NodeCmd::Watch { .. } => "node watch",
+            NodeCmd::Meter { .. } => "node meter",
             NodeCmd::Get { .. } => "node get",
             NodeCmd::SetVolume { .. } => "node set-volume",
             NodeCmd::Balance { .. } => "node balance",
@@ -518,7 +648,8 @@ fn command_label(command: &Command) -> String {
             NodeCmd::SetTarget { .. } => "node set-target",
         },
         Command::Device(c) => match c {
-            DeviceCmd::List => "device list",
+            DeviceCmd::List { .. } => "device list",
+            DeviceCmd::Watch { .. } => "device watch",
             DeviceCmd::Get { .. } => "device get",
             DeviceCmd::SetProfile { .. } => "device set-profile",
         },
@@ -534,19 +665,98 @@ fn command_label(command: &Command) -> String {
     format!("wiremix {verb}")
 }
 
+/// What a command still needs before it can run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Missing {
+    Node,
+    Device,
+    /// The value after the target, by name.
+    Value(&'static str),
+}
+
+/// The first thing that `command` needs and was not given.
+fn missing(command: &Command) -> Option<Missing> {
+    let values = |args: &TargetValues, target, value| {
+        let given = args.args.len() + usize::from(args.name.is_some());
+        match given {
+            0 => Some(target),
+            1 => Some(Missing::Value(value)),
+            _ => None,
+        }
+    };
+    match command {
+        Command::Node(cmd) => match cmd {
+            NodeCmd::Get { target }
+            | NodeCmd::Meter { target, .. }
+            | NodeCmd::Mute { target, .. }
+            | NodeCmd::SetDefault { target } => (target.id.is_none()
+                && target.name.is_none())
+            .then_some(Missing::Node),
+            NodeCmd::SetVolume { args, .. } => {
+                values(args, Missing::Node, "PERCENT")
+            }
+            NodeCmd::Balance { args, .. } => {
+                values(args, Missing::Node, "BALANCE")
+            }
+            NodeCmd::SetTarget { args } => {
+                values(args, Missing::Node, "TARGET")
+            }
+            NodeCmd::List { .. } | NodeCmd::Watch { .. } => None,
+        },
+        Command::Device(cmd) => match cmd {
+            DeviceCmd::Get { target } => (target.id.is_none()
+                && target.name.is_none())
+            .then_some(Missing::Device),
+            DeviceCmd::SetProfile { args } => {
+                values(args, Missing::Device, "PROFILE")
+            }
+            DeviceCmd::List { .. } | DeviceCmd::Watch { .. } => None,
+        },
+        _ => None,
+    }
+}
+
+/// Report a missing target or value. Commands never ask for one here: only
+/// `--interactive` does, by filling in the command beforehand.
+fn check_complete(command: &Command) -> Result<(), AppError> {
+    let Some(missing) = missing(command) else {
+        return Ok(());
+    };
+    let label = command_label(command);
+    let value = match command {
+        Command::Node(NodeCmd::SetVolume { .. }) => " <PERCENT>",
+        Command::Node(NodeCmd::Balance { .. }) => " <BALANCE>",
+        Command::Node(NodeCmd::SetTarget { .. }) => " <TARGET>",
+        Command::Device(DeviceCmd::SetProfile { .. }) => " <PROFILE>",
+        _ => "",
+    };
+    let what = match missing {
+        Missing::Node => "a node id or `--name`",
+        Missing::Device => "a device id or `--name`",
+        Missing::Value(name) => name,
+    };
+    Err(AppError::new(
+        ErrorCode::MissingArgument,
+        format!("{what} is required"),
+    )
+    .with_hint(format!("{label} <ID>{value}")))
+}
+
 fn dispatch(
     command: Command,
     global: &GlobalArgs,
     config: &Config,
-    command_str: &str,
+    reporter: &Reporter,
 ) -> Result<Value, AppError> {
+    check_complete(&command)?;
+    let command_str = reporter.command;
     match command {
         Command::Schema { command } => {
             schema::render(&command.join(" "), global.format)
         }
         Command::Describe => Ok(schema::describe()),
-        Command::Node(cmd) => node(cmd, global, config, command_str),
-        Command::Device(cmd) => device(cmd, global, config, command_str),
+        Command::Node(cmd) => node(cmd, global, config, reporter),
+        Command::Device(cmd) => device(cmd, global, config, reporter),
         Command::Link(LinkCmd::List) => link_list(config, command_str),
         Command::Metadata(cmd) => metadata(cmd, config, command_str),
         Command::Server(ServerCmd::Info) => server_info(config, command_str),
@@ -559,19 +769,28 @@ fn node(
     cmd: NodeCmd,
     global: &GlobalArgs,
     config: &Config,
-    command_str: &str,
+    reporter: &Reporter,
 ) -> Result<Value, AppError> {
+    let command_str = reporter.command;
     match cmd {
-        NodeCmd::List => {
+        NodeCmd::List { filter } => {
             let conn = Connection::open(config.remote.clone())?;
             let view = build_view(&conn, config);
-            let nodes: Vec<dto::NodeDto> = view
-                .nodes_all
-                .iter()
-                .filter_map(|id| view.nodes.get(id))
-                .map(|node| dto::NodeDto::from(&view, node))
-                .collect();
-            respond(command_str, nodes, false)
+            respond(command_str, list_nodes(&view, &filter), false)
+        }
+        NodeCmd::Watch { filter, duration } => {
+            let stream = live::Stream::new(reporter, global, duration)?;
+            live::watch(stream, config, |view| {
+                live::records(list_nodes(view, &filter), |node| node.id)
+            })
+        }
+        NodeCmd::Meter {
+            target,
+            duration,
+            interval,
+        } => {
+            let stream = live::Stream::new(reporter, global, duration)?;
+            live::meter(stream, config, &target, interval)
         }
         NodeCmd::Get { target } => {
             let conn = Connection::open(config.remote.clone())?;
@@ -580,15 +799,23 @@ fn node(
             let node = view.nodes.get(&id).ok_or_else(|| node_not_found(id))?;
             respond(command_str, dto::NodeDto::with_targets(&view, node), false)
         }
-        NodeCmd::SetVolume { args } => {
+        NodeCmd::SetVolume { relative, args } => {
             let (id, name, percent) = args
                 .split::<f32>("percent")
                 .map_err(|e| e.with_hint("wiremix node set-volume --help"))?;
             require_finite("percent", &percent)
                 .map_err(|e| e.with_hint("wiremix node set-volume --help"))?;
-            if percent.iter().any(|&p| p < 0.0) {
-                return Err(AppError::usage("percent must not be negative")
-                    .with_hint("wiremix node set-volume --help"));
+            if relative && percent.len() != 1 {
+                return Err(AppError::usage(
+                    "`--relative` takes one percentage for all channels",
+                )
+                .with_hint("wiremix node set-volume --help"));
+            }
+            if !relative && percent.iter().any(|&p| p < 0.0) {
+                return Err(AppError::usage(
+                    "percent must not be negative without `--relative`",
+                )
+                .with_hint("wiremix node set-volume --help"));
             }
             let target = NodeTarget { id, name };
             if global.dry_run {
@@ -598,6 +825,7 @@ fn node(
                         "action": "node set-volume",
                         "target": target_json(&target),
                         "percent": percent,
+                        "relative": relative,
                     }),
                 );
             }
@@ -605,13 +833,17 @@ fn node(
             let id = {
                 let view = build_view(&conn, config);
                 let id = resolve_node(&view, &target)?;
-                set_volume(&conn, &view, config, id, &percent)?;
+                if relative {
+                    change_volume(&view, config, id, percent[0])?;
+                } else {
+                    set_volume(&conn, &view, config, id, &percent)?;
+                }
                 id
             };
             conn.settle();
             read_node(&conn, config, id, command_str)
         }
-        NodeCmd::Balance { args } => {
+        NodeCmd::Balance { relative, args } => {
             let (id, name, balance) = args
                 .split_one::<f32>("balance")
                 .map_err(|e| e.with_hint("wiremix node balance --help"))?;
@@ -625,6 +857,7 @@ fn node(
                         "action": "node balance",
                         "target": target_json(&target),
                         "balance": balance,
+                        "relative": relative,
                     }),
                 );
             }
@@ -632,7 +865,22 @@ fn node(
             let id = {
                 let view = build_view(&conn, config);
                 let id = resolve_node(&view, &target)?;
-                set_balance(&conn, &view, id, balance)?;
+                if !relative {
+                    set_balance(&conn, &view, id, balance)?;
+                } else if !view.adjust_balance(id, balance) {
+                    return Err(AppError::new(
+                        ErrorCode::Conflict,
+                        format!(
+                            "node {} is silent or not stereo, so its balance \
+                             cannot be shifted",
+                            u32::from(id)
+                        ),
+                    )
+                    .with_hint(format!(
+                        "wiremix node get {} --json",
+                        u32::from(id)
+                    )));
+                }
                 id
             };
             conn.settle();
@@ -762,19 +1010,20 @@ fn device(
     cmd: DeviceCmd,
     global: &GlobalArgs,
     config: &Config,
-    command_str: &str,
+    reporter: &Reporter,
 ) -> Result<Value, AppError> {
+    let command_str = reporter.command;
     match cmd {
-        DeviceCmd::List => {
+        DeviceCmd::List { filter } => {
             let conn = Connection::open(config.remote.clone())?;
             let view = build_view(&conn, config);
-            let devices: Vec<dto::DeviceDto> = view
-                .devices_all
-                .iter()
-                .filter_map(|id| view.devices.get(id))
-                .map(dto::DeviceDto::from)
-                .collect();
-            respond(command_str, devices, false)
+            respond(command_str, list_devices(&view, &filter), false)
+        }
+        DeviceCmd::Watch { filter, duration } => {
+            let stream = live::Stream::new(reporter, global, duration)?;
+            live::watch(stream, config, |view| {
+                live::records(list_devices(view, &filter), |device| device.id)
+            })
         }
         DeviceCmd::Get { target } => {
             let conn = Connection::open(config.remote.clone())?;
@@ -893,6 +1142,33 @@ fn build_view<'a>(conn: &'a Connection, config: &Config) -> View<'a> {
     View::from(conn.sender(), conn.state(), &config.names, &[])
 }
 
+fn list_nodes(view: &View, filter: &NodeFilter) -> Vec<dto::NodeDto> {
+    let needle = filter.name.as_deref().unwrap_or_default().to_lowercase();
+    view.nodes_all
+        .iter()
+        .filter_map(|id| view.nodes.get(id))
+        .filter(|node| node_matches(node, &needle))
+        .map(|node| dto::NodeDto::from(view, node))
+        .filter(|node| filter.kind.is_none_or(|kind| node.kind == kind.name()))
+        .collect()
+}
+
+fn list_devices(view: &View, filter: &DeviceFilter) -> Vec<dto::DeviceDto> {
+    let needle = filter.name.as_deref().unwrap_or_default().to_lowercase();
+    view.devices_all
+        .iter()
+        .filter_map(|id| view.devices.get(id))
+        .filter(|device| device.title.to_lowercase().contains(&needle))
+        .map(dto::DeviceDto::from)
+        .collect()
+}
+
+/// Whether a node's name or title contains `needle`, which is lowercase.
+fn node_matches(node: &Node, needle: &str) -> bool {
+    node.name.to_lowercase().contains(needle)
+        || node.title.to_lowercase().contains(needle)
+}
+
 /// Resolve a [`NodeTarget`] (id, name substring, or default token) to an id.
 fn resolve_node(
     view: &View,
@@ -932,10 +1208,7 @@ fn resolve_node(
         .nodes_all
         .iter()
         .filter_map(|id| view.nodes.get(id))
-        .filter(|n| {
-            n.name.to_lowercase().contains(&needle)
-                || n.title.to_lowercase().contains(&needle)
-        })
+        .filter(|node| node_matches(node, &needle))
         .map(|n| n.object_id);
     match (hits.next(), hits.next()) {
         (None, _) => Err(AppError::not_found(format!(
@@ -1068,6 +1341,35 @@ fn set_volume(
     Ok(())
 }
 
+/// Change a node's volume by `percent` points, as the TUI's keys do. A change
+/// that would pass the maximum is refused, not shortened.
+fn change_volume(
+    view: &View,
+    config: &Config,
+    id: ObjectId,
+    percent: f32,
+) -> Result<(), AppError> {
+    // Lowering the volume is allowed even when it is above the maximum.
+    let max = (percent > 0.0 && config.enforce_max_volume)
+        .then_some(config.max_volume_percent);
+    let change = VolumeAdjustment::Relative(percent / 100.0);
+    if view.volume(id, change, max) {
+        return Ok(());
+    }
+    let id = u32::from(id);
+    let (message, hint) = match max {
+        Some(max) => (
+            format!("volume would exceed max-volume-percent {max}"),
+            format!("wiremix node set-volume {id} {max}"),
+        ),
+        None => (
+            format!("node {id} has no controllable channels"),
+            format!("wiremix node get {id} --json"),
+        ),
+    };
+    Err(AppError::new(ErrorCode::Conflict, message).with_hint(hint))
+}
+
 /// Set a stereo node's left/right balance, preserving the loudest channel's
 /// level (pavucontrol-style).
 fn set_balance(
@@ -1100,11 +1402,7 @@ fn set_balance(
 
 /// Send per-channel volumes, routing to the device or the node directly as the
 /// TUI would (based on the node's backing device route).
-fn issue_channel_volumes(
-    conn: &Connection,
-    node: &crate::view::Node,
-    raws: Vec<f32>,
-) {
+fn issue_channel_volumes(conn: &Connection, node: &Node, raws: Vec<f32>) {
     match node.device_info {
         Some((device_id, route_index, route_device)) => {
             conn.sender().device_volumes(
@@ -1201,6 +1499,10 @@ fn emit_ok(
     global: &GlobalArgs,
     accessible: bool,
 ) -> ExitCode {
+    // A live command that has already written its output.
+    if value.is_null() {
+        return ExitCode::Success;
+    }
     let fields = global.fields.as_deref();
     if let (Some(fields), Some(data)) = (fields, value.get_mut("data")) {
         check_fields(data, fields, reporter);
@@ -1276,8 +1578,8 @@ mod tests {
             .unwrap_or_else(|e| panic!("{line}: {e}"));
         match opt.command {
             Some(Command::Node(
-                NodeCmd::SetVolume { args }
-                | NodeCmd::Balance { args }
+                NodeCmd::SetVolume { args, .. }
+                | NodeCmd::Balance { args, .. }
                 | NodeCmd::SetTarget { args },
             ))
             | Some(Command::Device(DeviceCmd::SetProfile { args })) => args,
@@ -1371,5 +1673,56 @@ mod tests {
             assert_eq!(err.exit_code(), ExitCode::Usage, "{line}");
         }
         assert!(require_finite("percent", &[50.0, f32::NAN]).is_err());
+    }
+
+    fn command(line: &str) -> Command {
+        Opt::try_parse_from(line.split_whitespace())
+            .unwrap_or_else(|e| panic!("{line}: {e}"))
+            .command
+            .unwrap()
+    }
+
+    #[test]
+    fn missing_arguments_are_found_and_hinted() {
+        for (line, hint) in [
+            ("wiremix node get", "wiremix node get <ID>"),
+            ("wiremix node mute --on", "wiremix node mute <ID>"),
+            (
+                "wiremix node set-volume",
+                "wiremix node set-volume <ID> <PERCENT>",
+            ),
+            (
+                "wiremix node balance --name foo",
+                "wiremix node balance <ID> <BALANCE>",
+            ),
+            (
+                "wiremix device set-profile 50",
+                "wiremix device set-profile <ID> <PROFILE>",
+            ),
+        ] {
+            let err = check_complete(&command(line)).expect_err(line);
+            assert_eq!(err.exit_code(), ExitCode::Usage, "{line}");
+            assert_eq!(err.hint, hint, "{line}");
+        }
+        for line in [
+            "wiremix node list",
+            "wiremix node get --name foo",
+            "wiremix node set-volume 42 50",
+            "wiremix node set-volume --name foo --relative -5",
+        ] {
+            assert!(check_complete(&command(line)).is_ok(), "{line}");
+        }
+    }
+
+    #[test]
+    fn conflicting_modes_are_usage_errors() {
+        for line in [
+            "wiremix -i --no-interactive",
+            "wiremix -i --format explore",
+            "wiremix --no-interactive --format explore",
+        ] {
+            let opt = Opt::try_parse_from(line.split_whitespace()).unwrap();
+            assert!(check_flags(&opt.global, None).is_err(), "{line}");
+        }
     }
 }
