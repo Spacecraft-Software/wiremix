@@ -16,7 +16,7 @@ depends=('gcc-libs' 'glibc' 'libpipewire')
 makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
 install=wiremix.install
 source=("https://github.com/UnbreakableMJ/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+sha256sums=('31bb5b6762c915ba1d5d0576848a5adf0ee895099e20fec5d6084018ab15d10b')
 
 prepare() {
 	cd "$pkgname-$pkgver"

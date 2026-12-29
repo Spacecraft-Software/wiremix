@@ -3054,7 +3054,7 @@
            "https://github.com/UnbreakableMJ/wiremix/releases/download/v"
            version "/wiremix-" version ".tar.gz"))
      (sha256
-      (base32 "0000000000000000000000000000000000000000000000000000"))))
+      (base32 "02yi2nmihh08sv2zw84y16ayh3nzba588xh5blfvl5f9c9kmpfri"))))
   (build-system cargo-build-system)
   (arguments
    (list
