@@ -26,6 +26,7 @@ rustPlatform.buildRustPackage {
           "toml"
         ]
       ) ./src)
+      ./vendor
       ./wiremix.desktop
       ./wiremix.toml
       ./Cargo.lock

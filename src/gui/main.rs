@@ -24,7 +24,7 @@ use slint::{
 };
 
 use wiremix::cli::{self, diagnostic::Reporter, output::Mode};
-use wiremix::config::system_theme::{Choice, ColorScheme, Source};
+use wiremix::config::system_theme::{Choice, ColorScheme};
 use wiremix::config::{Config, Peaks, TabKind};
 use wiremix::device_kind::DeviceKind;
 use wiremix::opt::Opt;
@@ -129,13 +129,11 @@ fn set_theme(win: &MainWindow, choice: &Choice) {
     theme.set_border(or(palette.border, ink));
 }
 
-/// Apply the desktop's light or dark preference, which only matters when
-/// nothing else chose a theme.
-fn follow_color_scheme(win: &MainWindow, configured: &Choice) {
-    if configured.source != Source::Default {
-        return;
-    }
+/// Apply the desktop's color preferences. Light or dark only matters when
+/// nothing else chose a theme; high contrast picks a variant of any palette.
+fn follow_desktop(win: &MainWindow, configured: &Choice) {
     let mut signals = configured.signals.clone();
+    signals.high_contrast = win.get_prefers_contrast();
     signals.platform = if win.get_prefers_light() {
         Some(ColorScheme::Light)
     } else if win.get_prefers_dark() {
@@ -143,7 +141,26 @@ fn follow_color_scheme(win: &MainWindow, configured: &Choice) {
     } else {
         None
     };
-    set_theme(win, &Choice::resolve(signals, None, |_| false));
+    set_theme(win, &configured.with_signals(signals));
+}
+
+/// Whether the desktop asks for a setting of the `org.freedesktop.appearance`
+/// group, such as `contrast`. Slint does not report these.
+fn desktop_prefers(key: &str) -> bool {
+    let ask = || -> zbus::Result<u32> {
+        let reply = zbus::blocking::Connection::session()?.call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.Settings"),
+            "ReadOne",
+            &("org.freedesktop.appearance", key),
+        )?;
+        let body = reply.body();
+        let value: zbus::zvariant::Value = body.deserialize()?;
+        Ok(value.downcast()?)
+    };
+    // Desktops without the portal or the setting have no preference.
+    ask().is_ok_and(|value| value == 1)
 }
 
 /// Replace a model's rows. When the number of rows is unchanged, the existing
@@ -422,15 +439,15 @@ fn main() -> Result<()> {
     // Read what we need before moving `config` into the shared state.
     let remote = config.remote.clone();
     let theme_choice = config.theme_choice.clone();
-    cli::report_theme(
-        &Reporter::new(
-            Mode::Human,
-            "wiremix-gui",
-            &opt.global,
-            Some(&theme_choice),
-        ),
-        &theme_choice,
+    let reporter = Reporter::new(
+        Mode::Human,
+        "wiremix-gui",
+        &opt.global,
+        Some(&theme_choice),
     );
+    cli::report_theme(&reporter, &theme_choice);
+    cli::report_accessibility(&reporter, &config.accessibility);
+    let has_meters = !matches!(config.peaks, Peaks::Off);
     let tab_titles: Vec<SharedString> =
         config.tabs.iter().map(|t| tab_title(*t).into()).collect();
     let initial_tab = config.tab.min(config.tabs.len().saturating_sub(1));
@@ -466,8 +483,8 @@ fn main() -> Result<()> {
 
     let window =
         MainWindow::new().map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    set_theme(&window, &theme_choice);
-    follow_color_scheme(&window, &theme_choice);
+    window.set_show_meters(has_meters);
+    follow_desktop(&window, &theme_choice);
     let nodes_model = Rc::new(VecModel::<NodeRow>::default());
     let peaks_model = Rc::new(VecModel::<PeakRow>::default());
     let devices_model = Rc::new(VecModel::<DeviceRow>::default());
@@ -487,7 +504,7 @@ fn main() -> Result<()> {
         let window_weak = window.as_weak();
         logic.on_color_scheme_changed(move || {
             if let Some(window) = window_weak.upgrade() {
-                follow_color_scheme(&window, &theme_choice);
+                follow_desktop(&window, &theme_choice);
             }
         });
     }
@@ -621,6 +638,19 @@ fn main() -> Result<()> {
             }
         });
     }
+
+    // Ask the desktop on a thread, because it may take a while to answer.
+    let window_weak = window.as_weak();
+    std::thread::spawn(move || {
+        let contrast = desktop_prefers("contrast");
+        let still = desktop_prefers("reduced-motion");
+        // This only fails once the window is gone.
+        let _ = window_weak.upgrade_in_event_loop(move |window| {
+            window.set_prefers_contrast(contrast);
+            window.set_show_meters(has_meters && !still);
+            window.global::<Logic>().invoke_color_scheme_changed();
+        });
+    });
 
     // The event pump: drain PipeWire events, re-project on structural change,
     // and refresh meters every tick.

@@ -57,6 +57,7 @@ terms of the Creative Commons Attribution-ShareAlike 4.0 International License
 * Global Flags::                Flags accepted by every command.
 * JSON Output and Exit Codes::  The machine-readable contract.
 * Configuration::               The @file{wiremix.toml} configuration file.
+* Accessibility::               Screen readers, high contrast, and color vision.
 * Reporting Bugs::              Maintainer and contact.
 @end menu
 
@@ -114,7 +115,8 @@ Machine-readable output is never colored.
 
 @option{--format explore} selects the TUI explicitly. The TUI does @emph{not}
 start in an agent environment, when @code{stdout} is not a terminal, or when
-@env{TERM} is @samp{dumb}. Without a subcommand, wiremix then prints a warning
+@env{TERM} is @samp{dumb} and accessible mode is off (@pxref{Accessibility}).
+Without a subcommand, wiremix then prints a warning
 and the output of @samp{wiremix node list --json}.
 
 @subheading TUI options
@@ -160,7 +162,8 @@ right-click to set the default source/sink.
 @item ? @tab Toggle help screen
 @end multitable
 
-Key bindings are fully configurable (@pxref{Configuration}).
+Key bindings are fully configurable (@pxref{Configuration}). For a version that
+works with a screen reader, @pxref{Accessibility}.
 
 @node Command-Line Interface
 @chapter Command-Line Interface
@@ -183,7 +186,7 @@ Nodes are streams and device endpoints --- anything with a volume you can set.
 @item node list
 List controllable nodes (with @code{kind}, volumes, mute, default flags).
 @item node get @var{id}
-Show one node.
+Show one node, including the @code{targets} it can be switched to.
 @item node set-volume @var{id} @var{percent}@dots{}
 Set a node's volume (100 = unity). One percentage applies to all channels; pass
 one per channel to set them independently.
@@ -193,6 +196,10 @@ Set a stereo node's balance, from -1.0 (left) through 0 to 1.0 (right).
 Mute, unmute, or toggle a node. The default is to toggle.
 @item node set-default @var{id}
 Set a sink node as the default sink, or a source node as the default source.
+@item node set-target @var{id} @var{target}
+Route a stream to the node with id @var{target}, or to @samp{default}. For a
+device node, @var{target} is the index of a port. @samp{node get} lists the
+choices.
 @end table
 
 @subheading devices
@@ -247,8 +254,8 @@ Diagnostic output to @code{stderr}. Cannot be combined with @option{--quiet}.
 @item -q, --quiet
 Suppress non-error @code{stderr}.
 @item --color @var{when}
-@code{never}, @code{always}, or @code{auto}. Output is plain text, so this is
-accepted for cross-CLI compatibility.
+@code{never}, @code{always}, or @code{auto}. Controls the color of messages and
+of the TUI. Data is never colored.
 @item --no-color
 Disable color.
 @item --absolute-time
@@ -257,6 +264,8 @@ Render absolute time. Output is always ISO 8601 UTC regardless.
 NUL-terminate output for filename-safe piping.
 @item --yes, --force
 Skip confirmation in non-interactive mode.
+@item --accessible, --no-accessible
+Turn accessible mode on or off (@pxref{Accessibility}).
 @item -h, --help
 Print help.
 @item -V, --version
@@ -355,6 +364,89 @@ The symbols used in the interface: @code{default}, @code{compat}, and
 Rules to hide objects, and templates to customize how streams, endpoints, and
 devices are named, based on their PipeWire properties.
 @end table
+
+@node Accessibility
+@chapter Accessibility
+
+@dfn{Accessible mode} makes wiremix usable with a screen reader. It is off
+unless you, or your terminal, ask for it. The first of these that is set
+decides:
+
+@enumerate
+@item the @option{--accessible} or @option{--no-accessible} option;
+@item the @env{SPACECRAFT_A11Y} variable, set to @samp{1} or @samp{0};
+@item @code{enabled} in the @code{[accessibility]} table of the configuration
+file;
+@item @env{TERM} set to @samp{dumb}, or @env{GTK_MODULES} listing both
+@samp{gail} and @samp{atk}, which turn it on.
+@end enumerate
+
+@option{--verbose} reports the result and what decided it. @env{NO_COLOR} turns
+off color, but it does not turn on accessible mode.
+
+In accessible mode:
+
+@itemize
+@item The TUI works line by line, as described below.
+@item Commands print lists of @samp{field: value} lines instead of tables, with
+a blank line between items. Machine-readable output does not change.
+@item The high-contrast version of the theme is used, unless you selected a
+version by name or turned color off.
+@item Peak meters are off unless you ask for them with @option{--peaks} or
+@code{peaks}. The line-by-line TUI never shows them.
+@end itemize
+
+@subheading The line-by-line TUI
+
+It has the same tabs, actions and key bindings as the full-screen TUI, but it
+only ever adds lines: it does not redraw, move the cursor, or use color or the
+mouse. Moving to an item prints its position, name and properties. After that,
+only what changes is printed, including changes made by other programs. A key
+that has no effect prints the reason. Press @kbd{?} for the list of keys.
+
+@example
+Tab: Output Devices, 3 of 5. 2 items.
+
+1 of 2: Built-in Audio
+volume: 41%
+muted: no
+default: yes
+port: Speakers
+@end example
+
+@subheading Without the TUI
+
+Every action also has a command, for scripts or a preferred shell:
+
+@multitable @columnfractions .45 .55
+@headitem Action @tab Command
+@item Browse a tab @tab @samp{node list}, @samp{device list}
+@item Filter the list @tab @option{--name} on any node or device command
+@item Change the volume @tab @samp{node set-volume}
+@item Shift the balance @tab @samp{node balance}
+@item Toggle mute @tab @samp{node mute}
+@item Set the default device @tab @samp{node set-default}
+@item Choose a target or port @tab @samp{node set-target}
+@item Choose a profile @tab @samp{device set-profile}
+@end multitable
+
+@subheading The desktop app
+
+Controls in @command{wiremix-gui} have names and roles for screen readers, and
+all of them work with the keyboard: @kbd{Tab} moves between controls, the left
+and right arrows change a volume, and @kbd{Space} or @kbd{Enter} presses a
+button or opens a menu. In a menu, use the up and down arrows, @kbd{Enter} to
+choose and @kbd{Esc} to cancel. The desktop's high-contrast and reduced-motion
+settings are read when the app starts. They change the colors and hide the peak
+meters, whether or not accessible mode is on.
+
+@subheading Color vision and low vision
+
+Every Steelbore palette has versions for color-vision deficiency, whose names
+end in @code{-cvd}. Color is never the only sign of a state. The size and font
+of the TUI come from your terminal.
+@uref{https://www.brailleinstitute.org/freefont/, Atkinson Hyperlegible Mono} is
+a free font designed for low vision.
 
 @node Reporting Bugs
 @chapter Reporting Bugs

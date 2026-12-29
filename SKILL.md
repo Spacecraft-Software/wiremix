@@ -34,6 +34,7 @@ scripts get a self-documenting noun-verb CLI with stable JSON output.
 | `node balance <id> <balance>` | write | Set stereo balance (-1.0 left .. 1.0 right) |
 | `node mute <id> [--on\|--off\|--toggle]` | write | Mute/unmute a node |
 | `node set-default <id>` | write | Set default sink/source |
+| `node set-target <id> <target>` | write | Route a stream to a node id or `default`, or pick a device port; `node get` lists `targets` |
 | `device list` / `device get <id>` | read | Devices and their profiles |
 | `device set-profile <id> <index>` | write | Switch device profile |
 | `link list` | read | PipeWire links (connections) |
@@ -48,7 +49,7 @@ nodes. Example: `wiremix node set-volume --name @DEFAULT_SINK@ 50`.
 Every write supports `--dry-run` (emits the action plan as JSON, no side
 effects). Global flags: `--json`, `--format`, `--fields`, `--color`,
 `--no-color`, `--quiet`, `--verbose`, `--absolute-time`, `--print0`,
-`--yes/--force`. Get the authoritative, machine-readable contract from
+`--yes/--force`, `--accessible/--no-accessible` (no effect on JSON). Get the authoritative, machine-readable contract from
 `wiremix schema`; `--format anthropic|openai|gemini|mcp` turns it into tool
 definitions.
 

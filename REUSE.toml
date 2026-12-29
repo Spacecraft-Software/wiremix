@@ -36,3 +36,10 @@ path = "LICENSE"
 precedence = "override"
 SPDX-FileCopyrightText = "2007 Free Software Foundation, Inc. <https://fsf.org/>"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Patched copy of a dependency; see [patch.crates-io] in Cargo.toml.
+[[annotations]]
+path = "vendor/accesskit_unix/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2022 The AccessKit Authors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

@@ -4,6 +4,8 @@
 
 //! Main rendering and event processing for the application.
 
+mod linear;
+
 use std::collections::HashSet;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -311,6 +313,24 @@ impl<'a> App<'a> {
         self.state_dirty = true;
     }
 
+    /// Rebuild the view if the PipeWire state or the search changed.
+    fn refresh_view(&mut self) {
+        if self.state_dirty {
+            self.view = View::from(
+                self.wirehose,
+                &self.state,
+                &self.config.names,
+                &self.config.filters,
+            );
+            if let Some(query) = &self.search {
+                if !query.is_empty() {
+                    self.view.retain_matching(query);
+                }
+            }
+        }
+        self.state_dirty = false;
+    }
+
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         // Wait until we've received all initial data from PipeWire
         let _ = terminal.draw(|frame| {
@@ -329,20 +349,7 @@ impl<'a> App<'a> {
 
         while !self.exit {
             // Update view if needed
-            if self.state_dirty {
-                self.view = View::from(
-                    self.wirehose,
-                    &self.state,
-                    &self.config.names,
-                    &self.config.filters,
-                );
-                if let Some(query) = &self.search {
-                    if !query.is_empty() {
-                        self.view.retain_matching(query);
-                    }
-                }
-            }
-            self.state_dirty = false;
+            self.refresh_view();
 
             let frame = terminal.get_frame();
             current_list!(self).update(frame.area(), &self.view);
@@ -786,7 +793,7 @@ impl Handle for PipewireEvent {
 impl Handle for StateEvent {
     fn handle(self, app: &mut App) -> Result<bool> {
         // Peaks are shared between state and view, so no update is necessary.
-        app.state_dirty = !matches!(&self, StateEvent::NodePeaksDirty { .. });
+        app.state_dirty |= !matches!(&self, StateEvent::NodePeaksDirty { .. });
 
         // Determine if any on-screen objects are affected by this event.
         // Generally we only need to check the event's object ID, but there are
@@ -982,6 +989,7 @@ mod tests {
             char_set: Default::default(),
             theme: Default::default(),
             theme_choice: Default::default(),
+            accessibility: Default::default(),
             max_volume_percent: Default::default(),
             enforce_max_volume: Default::default(),
             keybindings: Default::default(),
@@ -1078,6 +1086,7 @@ mod tests {
             char_set: Default::default(),
             theme: Default::default(),
             theme_choice: Default::default(),
+            accessibility: Default::default(),
             max_volume_percent: Default::default(),
             enforce_max_volume: Default::default(),
             keybindings,

@@ -139,6 +139,23 @@ const COMMANDS: &[Spec] = &[
         example: "wiremix node set-default 42",
     },
     Spec {
+        name: "node set-target",
+        summary: "Route a stream to a node, or switch a device node's port.",
+        kind: "write",
+        params: &[
+            ID_PARAM,
+            NAME_PARAM,
+            Param {
+                name: "target",
+                ty: "string",
+                required: true,
+                description: "One of `targets` from `node get`: a node id or \
+                              `default` for a stream, or a port index.",
+            },
+        ],
+        example: "wiremix node set-target 42 default",
+    },
+    Spec {
         name: "device list",
         summary: "List devices with their profiles.",
         kind: "read",
@@ -250,6 +267,11 @@ const GLOBAL_FLAGS: &[(&str, &str)] = &[
     ),
     ("--print0 / -0", "NUL-terminate output for safe piping."),
     ("--yes / --force", "Skip confirmation in non-TTY mode."),
+    (
+        "--accessible / --no-accessible",
+        "Accessible mode: line-by-line TUI, lists instead of tables, high \
+         contrast. Does not change machine-readable output.",
+    ),
 ];
 
 fn exit_codes() -> Value {
@@ -327,6 +349,8 @@ fn diagnostic_codes() -> Value {
         "TUI_FALLBACK": "the TUI cannot run here; JSON was printed instead",
         "THEME_IGNORED": "a theme declaration could not be used",
         "THEME": "the theme in use (--verbose)",
+        "ACCESSIBILITY_IGNORED": "SPACECRAFT_A11Y has an unusable value",
+        "ACCESSIBILITY": "whether accessible mode is on (--verbose)",
         "UNKNOWN_FIELD": "a --fields name matches no record",
         "OUTPUT_MODE": "the output mode in use (--verbose)",
     })

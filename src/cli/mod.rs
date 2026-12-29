@@ -25,6 +25,7 @@ use std::str::FromStr;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::config::accessibility::Accessibility;
 use crate::config::system_theme::Choice;
 use crate::config::Config;
 use crate::device_kind::DeviceKind;
@@ -96,6 +97,27 @@ pub struct GlobalArgs {
     /// Alias for --yes.
     #[clap(long, global = true)]
     pub force: bool,
+
+    /// Turn on accessible mode: a line-by-line TUI for screen readers, lists
+    /// instead of tables, and high contrast.
+    #[clap(long, global = true)]
+    pub accessible: bool,
+
+    /// Turn off accessible mode, whatever the environment or configuration
+    /// says.
+    #[clap(long, global = true)]
+    pub no_accessible: bool,
+}
+
+impl GlobalArgs {
+    /// The accessible mode asked for on the command line, if any.
+    pub fn accessible(&self) -> Option<bool> {
+        match (self.no_accessible, self.accessible) {
+            (true, _) => Some(false),
+            (false, true) => Some(true),
+            (false, false) => None,
+        }
+    }
 }
 
 /// The noun-verb command tree.
@@ -277,6 +299,14 @@ pub enum NodeCmd {
         #[clap(flatten)]
         target: NodeTarget,
     },
+    /// Route a stream to a node id or `default`, or switch a device node to
+    /// one of its ports. `node get` lists the choices.
+    #[clap(override_usage = "wiremix node set-target [OPTIONS] \
+                              <ID|--name <NAME>> <TARGET>")]
+    SetTarget {
+        #[clap(flatten)]
+        args: TargetValues,
+    },
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -326,18 +356,25 @@ pub fn run(command: Command, global: &GlobalArgs, config: Config) -> ExitCode {
     let command_str = command_label(&command);
     let (mode, fallback) = match output::resolve(global.json, global.format) {
         Resolved::Output(mode) => (mode, None),
-        Resolved::Tui => match output::tui_blocker(true) {
-            Some(reason) => (Mode::Json, Some(reason)),
-            None => {
-                let err = AppError::usage(
-                    "`--format explore` is the interactive TUI and \
+        Resolved::Tui => {
+            match output::tui_blocker(true, config.accessibility.enabled) {
+                Some(reason) => (Mode::Json, Some(reason)),
+                None => {
+                    let err = AppError::usage(
+                        "`--format explore` is the interactive TUI and \
                          cannot be combined with a subcommand",
-                )
-                .with_hint("wiremix");
-                return Reporter::new(Mode::Human, &command_str, global, None)
+                    )
+                    .with_hint("wiremix");
+                    return Reporter::new(
+                        Mode::Human,
+                        &command_str,
+                        global,
+                        None,
+                    )
                     .error(&err);
+                }
             }
-        },
+        }
     };
 
     let reporter =
@@ -347,9 +384,12 @@ pub fn run(command: Command, global: &GlobalArgs, config: Config) -> ExitCode {
     }
     reporter.info("OUTPUT_MODE", &format!("output mode is `{mode:?}`"));
     report_theme(&reporter, &config.theme_choice);
+    report_accessibility(&reporter, &config.accessibility);
 
     match dispatch(command, global, &config, &command_str) {
-        Ok(value) => emit_ok(value, &reporter, global),
+        Ok(value) => {
+            emit_ok(value, &reporter, global, config.accessibility.enabled)
+        }
         Err(err) => reporter.error(&err),
     }
 }
@@ -374,6 +414,18 @@ pub fn report_theme(reporter: &Reporter, theme: &Choice) {
     );
 }
 
+/// Say whether accessible mode is on, and why.
+pub fn report_accessibility(reporter: &Reporter, setting: &Accessibility) {
+    if let Some(warning) = &setting.warning {
+        reporter.warn("ACCESSIBILITY_IGNORED", warning, "wiremix --accessible");
+    }
+    let state = if setting.enabled { "on" } else { "off" };
+    reporter.info(
+        "ACCESSIBILITY",
+        &format!("accessible mode is {state}, from {}", setting.source),
+    );
+}
+
 fn warn_no_tui(reporter: &Reporter, reason: &str) {
     reporter.warn(
         "TUI_FALLBACK",
@@ -389,13 +441,17 @@ fn warn_no_tui(reporter: &Reporter, reason: &str) {
 /// Decide what to run when no subcommand was given: `None` for the TUI, or a
 /// command and its flags when a data format was requested or the TUI cannot
 /// run here.
-pub fn default_command(global: &GlobalArgs) -> Option<(Command, GlobalArgs)> {
+pub fn default_command(
+    global: &GlobalArgs,
+    config: &Config,
+) -> Option<(Command, GlobalArgs)> {
     let command = Command::Node(NodeCmd::List);
     let explore = global.format == Some(output::Format::Explore);
     if global.json || (global.format.is_some() && !explore) {
         return Some((command, global.clone()));
     }
-    let reason = output::tui_blocker(explore)?;
+    let linear = config.accessibility.enabled;
+    let reason = output::tui_blocker(explore, linear)?;
     let label = command_label(&command);
     warn_no_tui(&Reporter::new(Mode::Json, &label, global, None), reason);
     let global = GlobalArgs {
@@ -419,6 +475,11 @@ pub fn check_flags(
     if global.verbose && global.quiet {
         return Err(AppError::usage(
             "`--verbose` and `--quiet` cannot be used together",
+        ));
+    }
+    if global.accessible && global.no_accessible {
+        return Err(AppError::usage(
+            "`--accessible` and `--no-accessible` cannot be used together",
         ));
     }
     let schema_only = global.format.is_some_and(|f| f.is_schema_only());
@@ -454,6 +515,7 @@ fn command_label(command: &Command) -> String {
             NodeCmd::Balance { .. } => "node balance",
             NodeCmd::Mute { .. } => "node mute",
             NodeCmd::SetDefault { .. } => "node set-default",
+            NodeCmd::SetTarget { .. } => "node set-target",
         },
         Command::Device(c) => match c {
             DeviceCmd::List => "device list",
@@ -516,7 +578,7 @@ fn node(
             let view = build_view(&conn, config);
             let id = resolve_node(&view, &target)?;
             let node = view.nodes.get(&id).ok_or_else(|| node_not_found(id))?;
-            respond(command_str, dto::NodeDto::from(&view, node), false)
+            respond(command_str, dto::NodeDto::with_targets(&view, node), false)
         }
         NodeCmd::SetVolume { args } => {
             let (id, name, percent) = args
@@ -637,6 +699,44 @@ fn node(
                     .with_hint("wiremix node list --json"));
                 };
                 view.set_default(id, kind);
+                id
+            };
+            conn.settle();
+            read_node(&conn, config, id, command_str)
+        }
+        NodeCmd::SetTarget { args } => {
+            let (id, name, choice) = args
+                .split_one::<String>("target")
+                .map_err(|e| e.with_hint("wiremix node set-target --help"))?;
+            let target = NodeTarget { id, name };
+            if global.dry_run {
+                return dry_run(
+                    command_str,
+                    json!({
+                        "action": "node set-target",
+                        "target": target_json(&target),
+                        "new_target": choice,
+                    }),
+                );
+            }
+            let mut conn = Connection::open(config.remote.clone())?;
+            let id = {
+                let view = build_view(&conn, config);
+                let id = resolve_node(&view, &target)?;
+                let new_target = view
+                    .node_targets(id)
+                    .into_iter()
+                    .flat_map(|(targets, _)| targets)
+                    .map(|(target, _)| target)
+                    .find(|target| dto::target_value(target) == choice)
+                    .ok_or_else(|| {
+                        let id = u32::from(id);
+                        AppError::not_found(format!(
+                            "node {id} has no target {choice:?}"
+                        ))
+                        .with_hint(format!("wiremix node get {id} --json"))
+                    })?;
+                view.set_target(id, new_target);
                 id
             };
             conn.settle();
@@ -1099,6 +1199,7 @@ fn emit_ok(
     mut value: Value,
     reporter: &Reporter,
     global: &GlobalArgs,
+    accessible: bool,
 ) -> ExitCode {
     let fields = global.fields.as_deref();
     if let (Some(fields), Some(data)) = (fields, value.get_mut("data")) {
@@ -1132,14 +1233,17 @@ fn emit_ok(
             serde_json::to_string_pretty(data).unwrap_or_else(|_| compact(data))
         }
         Mode::Human => match data {
-            Value::Array(items) => match fields {
-                Some(fields) => {
-                    let columns: Vec<&str> =
-                        fields.iter().map(String::as_str).collect();
+            Value::Array(items) => {
+                let columns: Vec<&str> = match fields {
+                    Some(fields) => fields.iter().map(String::as_str).collect(),
+                    None => table_columns(reporter.command).to_vec(),
+                };
+                if accessible {
+                    render::blocks(items, &columns)
+                } else {
                     render::table(items, &columns)
                 }
-                None => render::table(items, table_columns(reporter.command)),
-            },
+            }
             other => render::fields(other),
         },
     };
@@ -1172,7 +1276,9 @@ mod tests {
             .unwrap_or_else(|e| panic!("{line}: {e}"));
         match opt.command {
             Some(Command::Node(
-                NodeCmd::SetVolume { args } | NodeCmd::Balance { args },
+                NodeCmd::SetVolume { args }
+                | NodeCmd::Balance { args }
+                | NodeCmd::SetTarget { args },
             ))
             | Some(Command::Device(DeviceCmd::SetProfile { args })) => args,
             other => panic!("unexpected command {other:?}"),
@@ -1237,6 +1343,18 @@ mod tests {
                 .split_one::<i32>("profile index")
                 .unwrap();
         assert_eq!((id, name.as_deref(), profile), (None, Some("foo"), 1));
+    }
+
+    #[test]
+    fn set_target_accepts_an_id_or_default() {
+        for (line, expected) in [
+            ("wiremix node set-target 42 default", "default"),
+            ("wiremix node set-target --name foo 50", "50"),
+        ] {
+            let (_, _, target) =
+                target_values(line).split_one::<String>("target").unwrap();
+            assert_eq!(target, expected);
+        }
     }
 
     #[test]

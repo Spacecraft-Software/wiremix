@@ -96,6 +96,12 @@ Options:
       --lazy-capture
           Only monitor peak levels of on-screen nodes (reduces CPU usage, but
           peaks appear with a slight delay)
+      --accessible
+          Turn on accessible mode: a line-by-line TUI for screen readers, lists
+          instead of tables, and high contrast
+      --no-accessible
+          Turn off accessible mode, whatever the environment or configuration
+          says
   -h, --help
           Print help
   -V, --version
@@ -342,6 +348,23 @@ matches = [ { "node.name" = "mpv" } ]
 templates = [ "{node:media.name}" ]
 ```
 
+## Accessibility
+
+`wiremix --accessible` replaces the full-screen TUI with one that works line by
+line, for screen readers. It has the same tabs, actions and keybindings, and
+prints only what changed. Commands print lists instead of tables, and
+high-contrast colors are used. You can also turn it on with `SPACECRAFT_A11Y=1`
+or in the configuration file:
+
+```toml
+[accessibility]
+enabled = true
+```
+
+It is off by default. The desktop app works with a screen reader and the
+keyboard, and follows the desktop's high-contrast and reduced-motion settings.
+The Accessibility chapter of the manual (`doc/wiremix.texi`) has the details.
+
 ## Machine-readable CLI
 
 In addition to the TUI, wiremix exposes a noun-verb CLI for scripts and AI
@@ -357,6 +380,7 @@ wiremix node set-volume <id> 50     # set volume to 50%
 wiremix node set-volume --name @DEFAULT_SINK@ 50   # target by name
 wiremix node balance <id> -0.3      # shift balance to the left
 wiremix node mute <id> --toggle
+wiremix node set-target <id> default   # route a stream; `node get` lists targets
 wiremix device list --json
 wiremix server info --json          # default sink/source, counts, remote
 wiremix node list --format csv      # also: yaml, jsonl

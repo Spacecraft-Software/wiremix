@@ -146,15 +146,18 @@ fn ci_set() -> bool {
 }
 
 /// Why the TUI cannot run here, if it cannot. `requested` is whether the user
-/// asked for it with `--format explore`, which overrides `CI`.
-pub fn tui_blocker(requested: bool) -> Option<&'static str> {
+/// asked for it with `--format explore`, which overrides `CI`. The accessible
+/// version (`linear`) needs nothing a dumb terminal lacks.
+pub fn tui_blocker(requested: bool, linear: bool) -> Option<&'static str> {
     if agent_set() {
         Some("an agent environment variable is set")
     } else if ci_set() && !requested {
         Some("`CI` is set")
     } else if !std::io::stdout().is_terminal() {
         Some("stdout is not a terminal")
-    } else if std::env::var_os("TERM").is_some_and(|term| term == "dumb") {
+    } else if !linear
+        && std::env::var_os("TERM").is_some_and(|term| term == "dumb")
+    {
         Some("`TERM` is `dumb`")
     } else {
         None

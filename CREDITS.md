@@ -23,6 +23,16 @@ headers, and the upstream license texts are retained in
 [`LICENSES/Apache-2.0.txt`](./LICENSES/Apache-2.0.txt). Files not substantially
 modified by this fork remain under their original `MIT OR Apache-2.0` terms.
 
+## Patched dependency: accesskit_unix
+
+| Field      | Value                                                        |
+|------------|--------------------------------------------------------------|
+| Name       | accesskit_unix 0.17.2                                        |
+| Author(s)  | The AccessKit Authors                                        |
+| License    | MIT OR Apache-2.0                                            |
+| Source URL | <https://github.com/AccessKit/accesskit>                     |
+| Scope      | A copy in `vendor/accesskit_unix`, used by the desktop app. The one change, marked `wiremix:` in the source, reports the desktop as the application's parent, as later releases do. |
+
 ## Design Lineage
 
 - **[ncpamixer](https://github.com/fulhax/ncpamixer)** — the upstream wiremix

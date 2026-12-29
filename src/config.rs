@@ -4,6 +4,7 @@
 
 //! Mixer configuration.
 
+pub mod accessibility;
 mod char_set;
 mod filter;
 mod help;
@@ -30,6 +31,7 @@ use toml;
 
 use crate::app::Action;
 use crate::cli::output;
+use crate::config::accessibility::Accessibility;
 pub use crate::config::matching::MatchCondition;
 use crate::config::system_theme::{Choice, Signals};
 use crate::opt::Opt;
@@ -45,6 +47,7 @@ pub struct Config {
     pub theme: Theme,
     /// How `theme` was chosen.
     pub theme_choice: system_theme::Choice,
+    pub accessibility: Accessibility,
     pub max_volume_percent: f32,
     pub enforce_max_volume: bool,
     pub keybindings: HashMap<KeyEvent, Action>,
@@ -67,7 +70,6 @@ struct ConfigFile {
     fps: Option<f32>,
     #[serde(default = "default_mouse")]
     mouse: bool,
-    #[serde(default = "default_peaks")]
     peaks: Option<Peaks>,
     #[serde(default = "default_char_set_name")]
     char_set: String,
@@ -75,6 +77,11 @@ struct ConfigFile {
     /// Not part of the file: declarations from outside wiremix.
     #[serde(skip)]
     theme_signals: Signals,
+    #[serde(default)]
+    accessibility: accessibility::Settings,
+    /// Not part of the file: the flag from the command line.
+    #[serde(skip)]
+    accessible: Option<bool>,
     #[serde(default = "default_max_volume_percent")]
     max_volume_percent: Option<f32>,
     #[serde(default = "default_enforce_max_volume")]
@@ -245,10 +252,6 @@ fn default_mouse() -> bool {
     true
 }
 
-fn default_peaks() -> Option<Peaks> {
-    Some(Peaks::default())
-}
-
 fn default_tab() -> Option<TabKind> {
     Some(TabKind::default())
 }
@@ -282,6 +285,8 @@ fn default_lazy_capture() -> bool {
 impl ConfigFile {
     /// Override configuration with command-line arguments.
     pub fn apply_opt(&mut self, opt: &Opt) {
+        self.accessible = opt.global.accessible();
+
         if let Some(remote) = &opt.remote {
             self.remote = Some(remote.clone());
         }
@@ -350,6 +355,17 @@ impl TryFrom<ConfigFile> for Config {
             anyhow::bail!("char_set '{}' does not exist", config_file.char_set);
         };
 
+        let accessibility = Accessibility::detect(
+            config_file.accessible,
+            config_file.accessibility.enabled,
+        );
+        config_file.theme_signals.accessible = accessibility.enabled;
+        // Meters are animation, so accessible mode needs them asked for.
+        let peaks = config_file.peaks.unwrap_or(match accessibility.enabled {
+            true => Peaks::Off,
+            false => Peaks::default(),
+        });
+
         let themes = &mut config_file.themes;
         let theme_choice = Choice::resolve(
             config_file.theme_signals,
@@ -398,7 +414,7 @@ impl TryFrom<ConfigFile> for Config {
             remote: config_file.remote,
             fps: config_file.fps.filter(|&fps| fps != 0.0),
             mouse: config_file.mouse,
-            peaks: config_file.peaks.unwrap_or_default(),
+            peaks,
             max_volume_percent: config_file
                 .max_volume_percent
                 .unwrap_or_default(),
@@ -406,6 +422,7 @@ impl TryFrom<ConfigFile> for Config {
             char_set,
             theme,
             theme_choice,
+            accessibility,
             keybindings: config_file.keybindings,
             help,
             names: config_file.names,
@@ -479,6 +496,7 @@ pub mod strict {
         peaks: Option<Peaks>,
         char_set: String,
         theme: Option<String>,
+        accessibility: accessibility::Settings,
         max_volume_percent: Option<f32>,
         enforce_max_volume: bool,
         #[serde(deserialize_with = "keybindings")]
@@ -504,6 +522,8 @@ pub mod strict {
                 char_set: strict.char_set,
                 theme: strict.theme,
                 theme_signals: Signals::default(),
+                accessibility: strict.accessibility,
+                accessible: None,
                 max_volume_percent: strict.max_volume_percent,
                 enforce_max_volume: strict.enforce_max_volume,
                 keybindings: strict.keybindings,
@@ -680,6 +700,16 @@ mod tests {
         config_file.apply_opt(&opt);
         let config = Config::try_from(config_file).unwrap();
         assert_eq!(config.fps, Some(30.0));
+    }
+
+    #[test]
+    fn accessible_mode_turns_meters_off_unless_asked_for() {
+        let on = "[accessibility]\nenabled = true";
+        let config = Config::from_toml_str(on);
+        assert_eq!(config.peaks, Peaks::Off);
+        assert_eq!(config.theme_choice.name, "steelbore-high-contrast");
+        let config = Config::from_toml_str(&format!("peaks = 'mono'\n{on}"));
+        assert_eq!(config.peaks, Peaks::Mono);
     }
 
     #[test]

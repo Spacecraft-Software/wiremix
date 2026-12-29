@@ -9,6 +9,7 @@ use anyhow::Result;
 
 use crossterm::{
     event::{DisableMouseCapture, EnableMouseCapture},
+    terminal::{disable_raw_mode, enable_raw_mode},
     ExecutableCommand,
 };
 
@@ -19,7 +20,7 @@ use wiremix::cli::{
     error::{AppError, ErrorCode},
     output::Mode,
 };
-use wiremix::config::Config;
+use wiremix::config::{Config, Peaks};
 use wiremix::event::Event;
 use wiremix::input;
 use wiremix::opt::Opt;
@@ -38,6 +39,25 @@ fn load_config(opt: &Opt) -> Result<Config, AppError> {
     let path = opt.config.as_deref().or(default_path.as_deref());
     Config::try_new(path, opt)
         .map_err(|e| AppError::new(ErrorCode::Config, format!("{e:#}")))
+}
+
+/// Run the line-by-line version of the TUI. It leaves the screen, cursor and
+/// mouse alone, and only needs keys to arrive one at a time.
+fn run_accessible(
+    client: &Session,
+    event_tx: Arc<mpsc::Sender<Event>>,
+    event_rx: mpsc::Receiver<Event>,
+    mut config: Config,
+) -> Result<()> {
+    // Never shown, so do not measure them.
+    config.peaks = Peaks::Off;
+    enable_raw_mode()?;
+    let _raw_mode = scopeguard::guard((), |()| {
+        // Nothing is left to do about a terminal that is gone.
+        let _ = disable_raw_mode();
+    });
+    let _input_handle = input::spawn(event_tx);
+    app::App::new(client, event_rx, config).run_linear(&mut stdout())
 }
 
 fn main() -> Result<()> {
@@ -69,7 +89,7 @@ fn main() -> Result<()> {
     let one_shot = match opt.command {
         Some(command) => Some((command, global.clone())),
         None if dump_events => None,
-        None => cli::default_command(&global),
+        None => cli::default_command(&global, &config),
     };
     if let Some((command, global)) = one_shot {
         let code = cli::run(command, &global, config);
@@ -104,10 +124,12 @@ fn main() -> Result<()> {
 
     // Normal UI mode
     let theme = &config.theme_choice;
-    cli::report_theme(
-        &Reporter::new(Mode::Human, cli::TOOL, &global, Some(theme)),
-        theme,
-    );
+    let reporter = Reporter::new(Mode::Human, cli::TOOL, &global, Some(theme));
+    cli::report_theme(&reporter, theme);
+    cli::report_accessibility(&reporter, &config.accessibility);
+    if config.accessibility.enabled {
+        return run_accessible(&client, event_tx, event_rx, config);
+    }
     // crossterm reads NO_COLOR itself; the resolved theme takes precedence.
     crossterm::style::force_color_output(theme.color);
     let support_mouse = config.mouse;

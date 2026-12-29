@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--color`, `--no-color`, `FORCE_COLOR` and `NO_COLOR` control the color of
   messages and the TUI.
 - Themes can style the background with `base`.
+- Accessible mode, off by default: `--accessible`, `SPACECRAFT_A11Y` or
+  `[accessibility] enabled`. It has a line-by-line TUI for screen readers, lists
+  instead of tables, and high-contrast colors.
+- `node set-target` routes a stream or switches a device port, and `node get`
+  lists the possible `targets`.
+- The desktop app follows the desktop's high-contrast and reduced-motion
+  settings.
+- Menus in the desktop app work with the keyboard.
 
 ### Changed
 
@@ -56,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warns about fields that do not exist.
 - The desktop app no longer meters its own capture streams, which created new
   streams without end.
+- The Orca screen reader ignored the desktop app, and could not tell what its
+  buttons and menus were set to.
+- The list in the desktop app scrolls to the control that has the focus.
+- The TUI could miss a change that arrived together with peak levels.
 - Dragging a slider in the desktop app is not interrupted by updates.
 - `node set-volume`, `node balance` and `device set-profile` crashed in debug
   builds and rejected `--name` in release builds.

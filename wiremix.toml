@@ -25,7 +25,9 @@ mouse = true
 # "off" - no meters
 # "mono" - mono meters
 # "auto" - left/right meters for stereo streams, otherwise mono
-peaks = "auto"
+#
+# The default is "auto", or "off" in accessible mode.
+#peaks = "auto"
 
 # Character set to use (see Character Sets section)
 char_set = "default"
@@ -41,9 +43,9 @@ char_set = "default"
 #   5. "steelbore"
 #
 # The first and third are the system theme declaration that all Spacecraft
-# Software programs share. NO_COLOR and the declaration's "cvd" and
-# "high-contrast" settings then pick a variant of that theme, unless a variant
-# is named here.
+# Software programs share. NO_COLOR, accessible mode and the declaration's "cvd"
+# and "high-contrast" settings then pick a variant of that theme, unless a
+# variant is named here.
 #
 # Built-in themes:
 #   steelbore, steelbore-blue, steelbore-magnetar, steelbore-biolume,
@@ -164,6 +166,23 @@ keybindings = [
  # 1. "Nothing": Do nothing - can effectively delete a default keybinding
  # 2. { SelectTab = N }: Open the Nth tab
 ]
+
+
+# Accessibility
+#
+# Accessible mode replaces the full-screen interface with one that writes what
+# changed line by line, for use with a screen reader. It has the same tabs,
+# actions and keybindings. Commands print lists instead of tables, and
+# high-contrast colors are used.
+#
+# The first of these that is set decides:
+#
+#   1. --accessible or --no-accessible
+#   2. the SPACECRAFT_A11Y environment variable (1 or 0)
+#   3. "enabled" below
+#   4. TERM=dumb, or GTK_MODULES with both "gail" and "atk", turns it on
+[accessibility]
+#enabled = true
 
 
 # Names

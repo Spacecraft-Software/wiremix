@@ -69,6 +69,11 @@ toml = "1.0.3"
 tracing = { version = "0.1.41", optional = true }
 tracing-error = { version = "0.2.1", optional = true }
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"], optional = true }
+# Already used by Slint, for accessibility.
+zbus = { version = "5.19", optional = true, default-features = false, features = [
+    "async-io",
+    "blocking-api",
+] }
 
 [dev-dependencies]
 paste = "1.0.15"
@@ -78,8 +83,14 @@ slint-build = { version = "1.8", optional = true }
 
 [features]
 trace = ["dep:tracing", "dep:tracing-error", "dep:tracing-subscriber"]
-gui = ["dep:slint", "dep:slint-build"]
+gui = ["dep:slint", "dep:slint-build", "dep:zbus"]
 
 [profile.release]
 codegen-units = 1
 lto = true
+
+# Slint 1.14 uses a release that Orca 51 ignores: it does not say that the
+# application belongs to the desktop. Later releases do, but the first Slint to
+# use one (1.17) needs a newer Rust than our MSRV. Drop this when upgrading.
+[patch.crates-io]
+accesskit_unix = { path = "vendor/accesskit_unix" }

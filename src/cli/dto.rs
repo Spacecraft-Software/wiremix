@@ -16,11 +16,11 @@ use crate::wirehose::ObjectId;
 
 /// Convert a raw PipeWire channel volume to a display percentage, using the
 /// same cubic mapping as the TUI (`display% = cbrt(raw) * 100`).
-fn percent(raw: f32) -> u32 {
+pub fn percent(raw: f32) -> u32 {
     (raw.cbrt() * 100.0).round().max(0.0) as u32
 }
 
-fn mean_percent(volumes: &[f32]) -> u32 {
+pub fn mean_percent(volumes: &[f32]) -> u32 {
     if volumes.is_empty() {
         return 0;
     }
@@ -61,9 +61,48 @@ pub struct NodeDto {
     pub target: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<u32>,
+    /// What `node set-target` accepts. Left out of lists.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<TargetDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TargetDto {
+    pub target: String,
+    pub title: String,
+    pub active: bool,
+}
+
+/// How a target is written on the command line.
+pub fn target_value(target: &Target) -> String {
+    match target {
+        Target::Default => String::from("default"),
+        Target::Node(id) => id.to_string(),
+        Target::Route(_, index, _) | Target::Profile(_, index) => {
+            index.to_string()
+        }
+    }
 }
 
 impl NodeDto {
+    /// A node including the targets it can be switched to.
+    pub fn with_targets(view: &View, node: &crate::view::Node) -> Self {
+        let targets = view
+            .node_targets(node.object_id)
+            .into_iter()
+            .flat_map(|(targets, _)| targets)
+            .map(|(target, title)| TargetDto {
+                target: target_value(&target),
+                title,
+                active: node.target == Some(target),
+            })
+            .collect();
+        Self {
+            targets,
+            ..Self::from(view, node)
+        }
+    }
+
     pub fn from(view: &View, node: &crate::view::Node) -> Self {
         Self {
             id: node.object_id.into(),
@@ -84,6 +123,7 @@ impl NodeDto {
             is_default_source: node.is_default_source,
             target: node.target_title.clone(),
             client_id: node.client_id.map(Into::into),
+            targets: Vec::new(),
         }
     }
 }

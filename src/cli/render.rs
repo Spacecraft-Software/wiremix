@@ -155,6 +155,28 @@ fn human_cell(value: &Value) -> String {
     }
 }
 
+/// Render records as `field: value` lines with a blank line between them. Used
+/// in place of a table when the output will be read aloud.
+pub fn blocks(records: &[Value], columns: &[&str]) -> String {
+    let blocks: Vec<String> = records
+        .iter()
+        .map(|record| {
+            columns
+                .iter()
+                .map(|column| {
+                    let cell =
+                        human_cell(record.get(column).unwrap_or(&Value::Null));
+                    format!("{}: {cell}\n", column.replace('_', " "))
+                })
+                .collect()
+        })
+        .collect();
+    if blocks.is_empty() {
+        return String::from("no items\n");
+    }
+    blocks.join("\n")
+}
+
 /// Render records as a bordered table with the given columns.
 pub fn table(records: &[Value], columns: &[&str]) -> String {
     let header: Vec<String> =
@@ -284,6 +306,15 @@ mod tests {
         );
         let columns = [String::from("name"), String::from("id")];
         assert!(csv(&value, Some(&columns)).starts_with("name,id\n"));
+    }
+
+    #[test]
+    fn blocks_separate_records_with_a_blank_line() {
+        let rows = [json!({ "id": 1, "is_on": true }), json!({ "id": 2 })];
+        assert_eq!(
+            blocks(&rows, &["id", "is_on"]),
+            "id: 1\nis on: yes\n\nid: 2\nis on: -\n"
+        );
     }
 
     #[test]

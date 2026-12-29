@@ -87,6 +87,7 @@ component PushButton inherits Rectangle {
     in property <bool> highlighted;
     in property <bool> checkable;
     callback clicked;
+    callback focused;
 
     height: 30px;
     min-width: caption.preferred-width + 24px;
@@ -106,6 +107,9 @@ component PushButton inherits Rectangle {
 
     keys := FocusScope {
         enabled: root.enabled;
+        changed has-focus => {
+            if (self.has-focus) { root.focused(); }
+        }
         key-pressed(event) => {
             if (event.text == " " || event.text == Key.Return) {
                 root.clicked();
@@ -122,6 +126,7 @@ component PushButton inherits Rectangle {
         }
     }
     caption := Text {
+        accessible-role: none;
         text: root.text;
         color: Theme.foreground;
         font-size: Theme.font-sm;
@@ -136,6 +141,7 @@ component VolumeSlider inherits Rectangle {
     in property <float> maximum: 150;
     in property <string> label;
     callback edited(float);
+    callback focused;
     // While dragging, follow the pointer rather than wait for PipeWire.
     property <float> shown: pointer.pressed ? pointer.value : root.value;
     property <float> fraction: clamp(root.shown / root.maximum, 0.0, 1.0);
@@ -162,6 +168,9 @@ component VolumeSlider inherits Rectangle {
     }
 
     keys := FocusScope {
+        changed has-focus => {
+            if (self.has-focus) { root.focused(); }
+        }
         key-pressed(event) => {
             if (event.text == Key.RightArrow) {
                 root.step(1);
@@ -216,7 +225,10 @@ component Dropdown inherits Rectangle {
     in property <int> current-index;
     in property <string> label;
     callback selected(int);
+    callback focused;
     property <length> item-height: 28px;
+    // The choice the keyboard is on while the popup is open.
+    property <int> highlighted;
 
     height: 30px;
     background: Theme.surface-alt;
@@ -227,22 +239,27 @@ component Dropdown inherits Rectangle {
 
     accessible-role: combobox;
     accessible-label: root.label;
-    accessible-value: root.model[root.current-index];
-    accessible-action-default => { popup.show(); }
+    // Not `accessible-value`, which Linux screen readers cannot see here.
+    accessible-description: root.model[root.current-index];
+    accessible-expandable: true;
+    accessible-action-default => { root.open(); }
+    accessible-action-expand => { root.open(); }
+
+    function open() {
+        root.highlighted = root.current-index;
+        popup.show();
+    }
 
     keys := FocusScope {
+        changed has-focus => {
+            if (self.has-focus) { root.focused(); }
+        }
         key-pressed(event) => {
-            if (event.text == Key.UpArrow && root.current-index > 0) {
-                root.selected(root.current-index - 1);
-                return accept;
-            }
-            if (event.text == Key.DownArrow
-                && root.current-index < root.model.length - 1) {
-                root.selected(root.current-index + 1);
-                return accept;
-            }
-            if (event.text == " " || event.text == Key.Return) {
-                popup.show();
+            // Only open the popup: stepping through the choices here would
+            // apply each one, and one of them may turn the device off.
+            if (event.text == " " || event.text == Key.Return
+                || event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                root.open();
                 return accept;
             }
             return reject;
@@ -254,6 +271,7 @@ component Dropdown inherits Rectangle {
         spacing: 6px;
         Text {
             horizontal-stretch: 1;
+            accessible-role: none;
             text: root.model[root.current-index];
             color: Theme.foreground;
             font-size: Theme.font-sm;
@@ -261,6 +279,7 @@ component Dropdown inherits Rectangle {
             overflow: elide;
         }
         Text {
+            accessible-role: none;
             text: "▾";
             color: Theme.foreground;
             vertical-alignment: center;
@@ -269,44 +288,90 @@ component Dropdown inherits Rectangle {
     TouchArea {
         clicked => {
             keys.focus();
-            popup.show();
+            root.open();
         }
     }
     popup := PopupWindow {
         y: root.height;
         width: root.width;
         height: min(root.model.length, 10) * root.item-height + 2px;
-        Rectangle {
-            background: Theme.surface-alt;
-            border-width: 1px;
-            border-color: Theme.border;
-            Flickable {
-                x: 1px;
-                y: 1px;
-                width: parent.width - 2px;
-                height: parent.height - 2px;
-                viewport-height: root.model.length * root.item-height;
-                for item[i] in root.model: Rectangle {
-                    y: i * root.item-height;
-                    height: root.item-height;
-                    accessible-role: list-item;
-                    accessible-label: item;
-                    border-width: hover.has-hover ? 1px : 0px;
-                    border-color: Theme.focus;
-                    Text {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        height: 100%;
-                        text: (i == root.current-index ? "✓ " : "") + item;
-                        color: Theme.foreground;
-                        font-size: Theme.font-sm;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    hover := TouchArea {
-                        clicked => {
+        choices := FocusScope {
+            accessible-role: list;
+            accessible-label: root.label;
+            accessible-delegate-focus: root.highlighted;
+            init => { self.focus(); }
+
+            function move-to(index: int) {
+                root.highlighted = clamp(index, 0, root.model.length - 1);
+                // Keep the highlighted choice in view.
+                scroller.viewport-y = clamp(scroller.viewport-y,
+                    scroller.height - (root.highlighted + 1) * root.item-height,
+                    -root.highlighted * root.item-height);
+            }
+
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) {
+                    self.move-to(root.highlighted - 1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    self.move-to(root.highlighted + 1);
+                    return accept;
+                }
+                if (event.text == " " || event.text == Key.Return) {
+                    root.selected(root.highlighted);
+                    popup.close();
+                    return accept;
+                }
+                if (event.text == Key.Escape) {
+                    popup.close();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                background: Theme.surface-alt;
+                border-width: 1px;
+                border-color: Theme.border;
+                scroller := Flickable {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    viewport-height: root.model.length * root.item-height;
+                    for item[i] in root.model: Rectangle {
+                        y: i * root.item-height;
+                        height: root.item-height;
+                        accessible-role: list-item;
+                        accessible-label: item;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: i == root.current-index;
+                        accessible-item-index: i;
+                        accessible-item-count: root.model.length;
+                        accessible-action-default => {
                             root.selected(i);
                             popup.close();
+                        }
+                        border-width:
+                            hover.has-hover || i == root.highlighted ? 1px : 0px;
+                        border-color: Theme.focus;
+                        Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: 100%;
+                            accessible-role: none;
+                            text: (i == root.current-index ? "✓ " : "") + item;
+                            color: Theme.foreground;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        hover := TouchArea {
+                            clicked => {
+                                root.selected(i);
+                                popup.close();
+                            }
                         }
                     }
                 }
@@ -317,8 +382,19 @@ component Dropdown inherits Rectangle {
 
 // A scrolling column with a draggable scroll bar.
 component ScrollList inherits Rectangle {
+    in property <string> label;
     property <length> hidden:
         max(0px, column.preferred-height - root.height);
+
+    accessible-role: list;
+    accessible-label: root.label;
+
+    // Scroll until the row at `top` is in view.
+    public function reveal(top: length, size: length) {
+        view.viewport-y = clamp(view.viewport-y,
+            min(root.height - top - size, -top), -top);
+    }
+
     view := Flickable {
         width: root.width - (root.hidden > 0px ? 14px : 0px);
         viewport-height: max(column.preferred-height, root.height);
@@ -388,13 +464,16 @@ component NodeRowView inherits Rectangle {
     in property <int> index;
     in property <NodeRow> node;
     in property <PeakRow> peak;
+    in property <bool> show-meter;
+    callback focused;
+
 
     height: Theme.row-height;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
     border-radius: Theme.radius;
-    accessible-role: list-item;
+    accessible-role: groupbox;
     accessible-label: root.node.title;
 
     HorizontalLayout {
@@ -417,7 +496,7 @@ component NodeRowView inherits Rectangle {
                 font-size: Theme.font-sm;
                 overflow: elide;
             }
-            Meter {
+            if root.show-meter: Meter {
                 peak: root.peak;
             }
         }
@@ -432,11 +511,14 @@ component NodeRowView inherits Rectangle {
                     horizontal-stretch: 1;
                     label: "Volume of " + root.node.title;
                     value: root.node.volume;
+                    focused => { root.focused(); }
                     edited(v) => {
                         Logic.set-volume(root.index, v);
                     }
                 }
                 Text {
+                    // The slider already says this.
+                    accessible-role: none;
                     width: 44px;
                     text: round(root.node.volume) + "%";
                     color: Theme.foreground;
@@ -449,6 +531,7 @@ component NodeRowView inherits Rectangle {
                 label: "Target of " + root.node.title;
                 model: root.node.target-labels;
                 current-index: root.node.target-index;
+                focused => { root.focused(); }
                 selected(option) => {
                     Logic.set-target(root.index, option);
                 }
@@ -464,13 +547,17 @@ component NodeRowView inherits Rectangle {
                 label: "Mute " + root.node.title;
                 checkable: true;
                 highlighted: root.node.muted;
+                focused => { root.focused(); }
                 clicked => {
                     Logic.toggle-mute(root.index);
                 }
             }
             if root.node.can-default: PushButton {
                 text: root.node.is-default ? "★ Default" : "Set Default";
-                enabled: !root.node.is-default;
+                label: "Use " + root.node.title + " by default";
+                checkable: true;
+                highlighted: root.node.is-default;
+                focused => { root.focused(); }
                 clicked => {
                     Logic.set-default(root.index);
                 }
@@ -484,12 +571,14 @@ component DeviceRowView inherits Rectangle {
     in property <int> index;
     in property <DeviceRow> device;
 
+    callback focused;
+
     height: 64px;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
     border-radius: Theme.radius;
-    accessible-role: list-item;
+    accessible-role: groupbox;
     accessible-label: root.device.title;
 
     HorizontalLayout {
@@ -511,6 +600,7 @@ component DeviceRowView inherits Rectangle {
                 label: "Profile of " + root.device.title;
                 model: root.device.profile-labels;
                 current-index: root.device.profile-index;
+                focused => { root.focused(); }
                 selected(option) => {
                     Logic.set-profile(root.index, option);
                 }
@@ -527,6 +617,8 @@ export component MainWindow inherits Window {
     in property <[DeviceRow]> devices;
     in property <bool> is-device-tab;
     in property <bool> ready;
+    in property <bool> show-meters: true;
+    in property <bool> prefers-contrast;
     in property <string> empty-text: "No items.";
 
     out property <bool> prefers-dark:
@@ -561,6 +653,7 @@ export component MainWindow inherits Window {
             Rectangle { horizontal-stretch: 1; }
             for t[i] in root.tab-titles: PushButton {
                 text: t;
+                checkable: true;
                 highlighted: i == root.current-tab;
                 clicked => {
                     Logic.select-tab(i);
@@ -600,22 +693,31 @@ export component MainWindow inherits Window {
                 vertical-alignment: center;
             }
 
-            if root.ready && !root.is-device-tab: ScrollList {
+            if root.ready && !root.is-device-tab: node-list := ScrollList {
+                label: root.tab-titles[root.current-tab];
                 width: 100%;
                 height: 100%;
                 for n[i] in root.nodes: NodeRowView {
                     index: i;
                     node: n;
                     peak: root.peaks[i];
+                    show-meter: root.show-meters;
+                    focused => {
+                        node-list.reveal(self.y, self.height);
+                    }
                 }
             }
 
-            if root.ready && root.is-device-tab: ScrollList {
+            if root.ready && root.is-device-tab: device-list := ScrollList {
+                label: root.tab-titles[root.current-tab];
                 width: 100%;
                 height: 100%;
                 for d[i] in root.devices: DeviceRowView {
                     index: i;
                     device: d;
+                    focused => {
+                        device-list.reveal(self.y, self.height);
+                    }
                 }
             }
         }

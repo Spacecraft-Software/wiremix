@@ -58,6 +58,10 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
     → stdout isatty → non-TTY → fallback. `--format explore` is the TUI and must
     NOT activate under `AI_AGENT`/`AGENT`.
   - Timestamps ISO 8601 UTC with `Z`. Durations ISO 8601. Metric/24h only.
+- **Accessible mode is off by default and changes nothing when off** (Standard
+  §18). `src/config/accessibility.rs` decides it once. The line-by-line TUI
+  (`src/app/linear.rs`) reuses the `Action`s and `Handle` of `src/app.rs`: a new
+  action needs a line in `Snapshot` or an answer in `reply`, and a CLI command.
 - **REUSE/SPDX on every file.** New files: `GPL-3.0-or-later` + Mohamed Hammad
   copyright. Do not strip upstream `MIT OR Apache-2.0` headers from files you
   don't substantially rewrite. `reuse lint` must pass.
@@ -239,6 +243,8 @@ neither Slint nor a graphics stack; the `gui` feature gates an extra binary,
 built on [Slint](https://slint.dev) with the **software renderer + winit
 backend** (no GPU). Slint is locked at 1.14.1: newer releases need the
 `fontconfig` system library, which the dev shell and packages do not provide.
+`vendor/accesskit_unix` is a patched dependency (see `Cargo.toml`), without
+which the Orca screen reader ignores the app; drop it when Slint reaches 1.17.
 
 Like the CLI, it drives the same `wirehose` `Session` + `view::View` core and
 never touches `pipewire`/`libspa` directly. `src/gui/main.rs` spawns a

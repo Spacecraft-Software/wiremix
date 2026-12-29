@@ -64,7 +64,11 @@ pub struct Signals {
     system: Declaration,
     /// Known only to the desktop app; a terminal has no way to ask.
     pub platform: Option<ColorScheme>,
+    /// The desktop asks for more contrast. Desktop app only, like `platform`.
+    pub high_contrast: bool,
     no_color: bool,
+    /// Accessible mode, which calls for the high-contrast variant.
+    pub accessible: bool,
     warnings: Vec<String>,
 }
 
@@ -82,7 +86,9 @@ impl Signals {
             env: env::var(ENV_VAR).ok().filter(|slug| !slug.is_empty()),
             system,
             platform: None,
+            high_contrast: false,
             no_color,
+            accessible: false,
             warnings,
         }
     }
@@ -189,6 +195,10 @@ pub struct Choice {
     /// Requests that had no effect, for `--verbose`.
     pub notes: Vec<String>,
     pub signals: Signals,
+    /// The palette before a variant was picked.
+    base: String,
+    /// Whether `base` is a theme from the configuration file.
+    custom: bool,
 }
 
 impl Default for Choice {
@@ -230,15 +240,15 @@ impl Choice {
             })
             .unwrap_or((Source::Default, palette::DEFAULT.to_string()));
 
+        let custom = Palette::find(&base).is_none()
+            || (source == Source::InApp && is_custom(&base));
         let (overlay, name) = if palette::is_variant(&base) {
-            (Overlay::Pinned, base)
-        } else if Palette::find(&base).is_none()
-            || (source == Source::InApp && is_custom(&base))
-        {
+            (Overlay::Pinned, base.clone())
+        } else if custom {
             // The user's own theme has no variants.
-            (Overlay::None, base)
+            (Overlay::None, base.clone())
         } else {
-            overlay(&signals, base, &mut notes)
+            overlay(&signals, base.clone(), &mut notes)
         };
 
         Self {
@@ -249,7 +259,16 @@ impl Choice {
             warnings,
             notes,
             signals,
+            base,
+            custom,
         }
+    }
+
+    /// Choose again with the same in-app choice but other signals.
+    pub fn with_signals(&self, signals: Signals) -> Self {
+        let in_app =
+            (self.source == Source::InApp).then_some(self.base.as_str());
+        Self::resolve(signals, in_app, |_| self.custom)
     }
 
     /// The theme's colors. A theme from the configuration file has no roles,
@@ -268,7 +287,9 @@ fn overlay(
     if signals.no_color {
         return (Overlay::NoColor, palette::MONO.to_string());
     }
-    let high_contrast = signals.setting(|d| d.high_contrast) == Some(true);
+    let high_contrast = signals.accessible
+        || signals.high_contrast
+        || signals.setting(|d| d.high_contrast) == Some(true);
     if signals.setting(|d| d.cvd) == Some(true) {
         if let Some(sibling) = palette::cvd_sibling(&base) {
             let lifted = high_contrast
@@ -375,6 +396,32 @@ mod tests {
         assert_eq!(pinned.name, "steelbore-high-contrast");
         assert!(pinned.color);
         assert!(!resolve(&signals, Some("mine")).color);
+    }
+
+    #[test]
+    fn accessible_mode_raises_contrast_but_not_over_no_color() {
+        let mut signals = Signals {
+            accessible: true,
+            ..Default::default()
+        };
+        assert_eq!(resolve(&signals, None).name, "steelbore-high-contrast");
+        signals.no_color = true;
+        assert_eq!(resolve(&signals, None).name, "steelbore-mono");
+    }
+
+    #[test]
+    fn new_signals_keep_the_choice() {
+        let contrast = Signals {
+            high_contrast: true,
+            ..Default::default()
+        };
+        let again = |name| {
+            resolve(&Signals::default(), Some(name))
+                .with_signals(contrast.clone())
+                .name
+        };
+        assert_eq!(again("tokyonight"), "tokyonight-high-contrast");
+        assert_eq!(again("mine"), "mine");
     }
 
     #[test]
