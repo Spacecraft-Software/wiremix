@@ -3054,7 +3054,7 @@
            "https://github.com/Spacecraft-Software/wiremix/releases/download/v"
            version "/wiremix-" version ".tar.gz"))
      (sha256
-      (base32 "1bi7bh81rxqr79bpgkv125d14azh9crhhdf13bg3igia3ld5xxb2"))))
+      (base32 "1cl7iph9k407a3bmg67gqplgninnd4v9wf0llid1pfghs8xmsxjd"))))
   (build-system cargo-build-system)
   (arguments
    (list

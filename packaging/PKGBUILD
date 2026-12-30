@@ -19,7 +19,7 @@ makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
 options=('!lto')
 install=wiremix.install
 source=("https://github.com/Spacecraft-Software/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('62f55e1a1d2abe38de1ac13508334bf02b125a1161cf77573a19f71c105c27ae')
+sha256sums=('4d765d3bd2f0b91b5aa414389e3669d646fbe8c5ef9857d750079099e08d87b2')
 
 prepare() {
 	cd "$pkgname-$pkgver"
