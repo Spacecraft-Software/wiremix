@@ -7,8 +7,8 @@
 //! on a panic, and on a signal that ends the program.
 //!
 //! Two protocols are used where the terminal has them: the kitty keyboard
-//! protocol and mouse pointer shapes. [`detect()`] asks the terminal about
-//! them, and [`Overrides`] lets the user decide instead.
+//! protocol and mouse pointer shapes. [`Session::detect()`] asks the terminal
+//! about them, and [`Overrides`] lets the user decide instead.
 
 use std::env;
 use std::fmt;
