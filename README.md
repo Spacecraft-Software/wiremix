@@ -62,8 +62,8 @@ nix shell .#wiremix-gui -c wiremix-gui  # with the desktop app
 ```
 
 `packaging/` has package definitions for Nix, GNU Guix and Arch Linux. They
-download a release archive, so they work once this fork has a release. The Guix
-and Arch packages do not include the desktop app.
+download the release archive of this fork from GitHub, and do not include the
+desktop app.
 
 ## Quick Start
 
@@ -491,14 +491,14 @@ Conforms to The Steelbore Standard v2.26 — Category C, tailored (see the table
 
 | Clause | Status | Reason | Date |
 | ------ | ------ | ------ | ---- |
-| §5.5 Packages | tailored | The checksums are those of an archive built from this source. It can be downloaded only once there is a release. | 2026-12-30 |
+| §5.5 Packages | tailored | The packages install the TUI and CLI. Only the Nix flake packages the desktop app. | 2026-12-30 |
 | §10 Key bindings | tailored | The TUI's keys can be changed. The desktop app uses only the usual keys for its controls, and they are fixed. | 2026-12-30 |
 | §12 Fonts | tailored | The desktop app uses the system's font, and a terminal chooses its own. | 2026-12-30 |
 | §13 Component system | tailored | The desktop app draws its own few controls, because the ones that come with Slint bring their own colors. | 2026-12-30 |
 | §19.2 Declaration | tailored | The category is declared here and in `AGENTS.md`, but not yet in the umbrella's `PROJECTS.md`. | 2026-12-30 |
 | §22 Budgets | tailored | None are set. Nobody has reported wiremix as slow or large. | 2026-12-30 |
 | §23.2 Interface control document | tailored | The manual describes the commands and `wiremix schema` prints their schema. There is no separate document with versions. | 2026-12-30 |
-| §24.3, §25.3 SBOM and release manifest | not applicable | This fork has no release yet. | 2026-12-30 |
+| §24.3, §25.3 SBOM and release manifest | tailored | GitHub Actions is off, so the maintainer's computer makes the SBOM and runs the checks. The release notes serve as the manifest. | 2026-12-30 |
 
 ## Maintainer
 

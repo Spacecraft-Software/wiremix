@@ -4,7 +4,7 @@
 
 [package]
 name = "wiremix"
-version = "0.11.0"
+version = "0.12.0"
 authors = [
     "Thomas Sowell <tom@ldtlb.com>",
     "Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>",

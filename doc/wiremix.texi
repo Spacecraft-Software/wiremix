@@ -2,8 +2,8 @@
 @c SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 @c SPDX-License-Identifier: CC-BY-SA-4.0
 @c %**start of header
-@set VERSION 0.11.0
-@set UPDATED 2026-06-24
+@set VERSION 0.12.0
+@set UPDATED 2026-12-30
 @setfilename wiremix.info
 @settitle wiremix @value{VERSION}
 @documentencoding UTF-8

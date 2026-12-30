@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
+The first release of this fork.
+
 ### Added
 
 - Optional desktop GUI (`wiremix-gui`), a Slint frontend built with the `gui`
@@ -41,7 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The desktop app follows the desktop's high-contrast and reduced-motion
   settings.
 - Menus in the desktop app work with the keyboard.
-
 - `SECURITY.md`, an assurance category, a list of requirements, and
   `scripts/check.sh`, which runs every check.
 - A Nix package of the desktop app, which finds the libraries it needs.

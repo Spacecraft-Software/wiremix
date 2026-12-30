@@ -314,15 +314,16 @@ PipeWire server.
 
 ## Releases
 
-This fork has no release yet. Upstream owns the tags up to `v0.11.0`, so a release
-needs a version of its own.
+The releases of this fork start at 0.12.0. The tags up to `v0.11.0` are upstream's.
+Check that upstream has not used a version before you choose it.
 
 1. Set the version in `Cargo.toml`, `doc/wiremix.texi` and `CHANGELOG.md`, and
    commit.
 2. Run `sh scripts/release-archive.sh`. It builds `dist/wiremix-<version>.tar.gz`
    and writes its checksum into `packaging/`. Commit that too; it does not change
    the archive.
-3. Build all three packages (Standard §5.5), and an SBOM with `cargo cyclonedx`.
+3. Build all three packages (Standard §5.5), and an SBOM: `nix run
+   nixpkgs#cargo-cyclonedx -- --all-features --format json`.
 4. Tag it, and attach the archive and the SBOM to the GitHub release. The packages
    download the archive from there. Nothing is published to crates.io, where the
    name belongs to upstream.

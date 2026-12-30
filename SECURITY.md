@@ -25,8 +25,8 @@ projects.
 
 ## Supported versions
 
-Only the latest release gets fixes, as time allows. Until this fork has a
-release, that means the latest commit. There are no backports.
+Only the latest release of this fork gets fixes, as time allows. There are no
+backports. Its releases start at 0.12.0; earlier versions are upstream's.
 
 ## Disclosure
 
