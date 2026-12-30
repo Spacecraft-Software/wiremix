@@ -19,8 +19,9 @@ ever gains a network connection, a privileged operation or stored secrets.
 
 ## Build / test / lint (run inside `nix develop`)
 
-**Every check with one command:** `nix develop -c sh scripts/check.sh`. GitHub
-Actions is off on the fork, so run it before you commit.
+**Every check with one command:** `nix develop -c sh scripts/check.sh`. Run it
+before you commit. GitHub Actions runs the same checks on pull requests, on
+`main` and once a day; merge only when they pass.
 
 The build needs PipeWire dev libraries + `pkg-config` + a bindgen-capable
 toolchain. `nix develop` provides them; outside it the build fails at
