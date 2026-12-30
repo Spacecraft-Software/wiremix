@@ -3,6 +3,7 @@
 
 //! Tests for the CLI. None of them needs a PipeWire server.
 
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Output};
 
 use serde_json::{json, Value};
@@ -95,8 +96,13 @@ fn describe_lists_every_command() {
 
 /// Runs wiremix as an agent would, where no PipeWire server can be found.
 fn run_as_agent(args: &[&str]) -> Output {
+    run_as_agent_named("wiremix", args)
+}
+
+fn run_as_agent_named(name: &str, args: &[&str]) -> Output {
     let empty = env!("CARGO_TARGET_TMPDIR");
     Command::new(env!("CARGO_BIN_EXE_wiremix"))
+        .arg0(name)
         .args(args)
         .env_clear()
         .env("AI_AGENT", "some-agent_1.0")
@@ -131,6 +137,15 @@ fn agents_get_an_error_instead_of_a_question() {
 fn a_missing_server_is_an_error() {
     // Verifies: WMX-SRS-002, WMX-SRS-004, WMX-SRS-009
     only_error(&run_as_agent(&["node", "list"]), 1);
+}
+
+/// The packages install the command under a second name.
+#[test]
+fn the_second_name_does_not_change_the_output() {
+    let error =
+        only_error(&run_as_agent_named("audio-mixer", &["node", "bogus"]), 2);
+    assert_eq!(error["command"], "wiremix node");
+    assert_eq!(error["hint"], "wiremix node --help");
 }
 
 /// Steelbore Standard §3.2.2: without overflow checks, the other tests cannot

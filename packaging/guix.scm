@@ -3063,6 +3063,8 @@
     #~(modify-phases %standard-phases
         (add-after 'install 'install-data
           (lambda _
+            (symlink "wiremix"
+                     (string-append #$output "/bin/audio-mixer"))
             (invoke "make" "info")
             (install-file "doc/wiremix.info"
                           (string-append #$output "/share/info"))

@@ -22,6 +22,7 @@ The first release of this fork.
   or `mcp` for tool definitions.
 - `--version --json`, and `-v` for `--verbose`.
 - Examples in the help of every subcommand.
+- The packages also install the command as `audio-mixer`.
 - The Steelbore palette family as built-in themes, including light,
   high-contrast and color-vision-deficiency versions.
 - The system theme is followed: `steelbore/theme.toml` for the user and the

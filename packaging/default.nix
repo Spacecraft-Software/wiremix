@@ -73,6 +73,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   '';
 
   postInstall = ''
+    ln -s wiremix $out/bin/audio-mixer
     install -Dm644 doc/wiremix.info -t $out/share/info
     install -Dm644 wiremix.desktop -t $out/share/applications
     install -Dm644 README.md wiremix.toml -t $out/share/doc/wiremix

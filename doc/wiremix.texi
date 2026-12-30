@@ -85,6 +85,10 @@ The TUI is modeled on @command{ncpamixer}, which was itself inspired by
 wiremix [GLOBAL-FLAGS] [SUBCOMMAND ...]
 @end example
 
+The packages also install the command under the name @command{audio-mixer}. It is
+the same program, and it calls itself @command{wiremix} in its output for
+scripts.
+
 @subheading Choosing a mode
 
 With no subcommand, wiremix runs the interactive TUI (@pxref{Interactive TUI}).

@@ -47,6 +47,7 @@ Then build this fork from a copy of the repository:
 ```sh
 cargo build --release
 install -Dm755 target/release/wiremix ~/.local/bin/wiremix
+ln -s wiremix ~/.local/bin/audio-mixer  # optional second name
 ```
 
 The packages above and `cargo install wiremix` give you the upstream version,
@@ -63,7 +64,7 @@ nix shell .#wiremix-gui -c wiremix-gui  # with the desktop app
 
 `packaging/` has package definitions for Nix, GNU Guix and Arch Linux. They
 download the release archive of this fork from GitHub, and do not include the
-desktop app.
+desktop app. All of them also install the command as `audio-mixer`.
 
 ## Quick Start
 
