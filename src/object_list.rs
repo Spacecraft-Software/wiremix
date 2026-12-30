@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Sowell <tom@ldtlb.com>
+// SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! A Ratatui widget for an interactable list of PipeWire objects.
 
 use std::cmp;
@@ -32,7 +36,7 @@ pub struct ObjectList {
     /// ID of the currently selected object
     pub selected: Option<ObjectId>,
     /// Which set of objects to use from the View
-    list_kind: ListKind,
+    pub list_kind: ListKind,
     /// Default device type to use for defaults and node rendering
     device_kind: Option<DeviceKind>,
     /// Target dropdown state
@@ -168,6 +172,16 @@ impl ObjectList {
                 VolumeAdjustment::Relative(volume),
                 max,
             );
+        }
+        false
+    }
+
+    pub fn adjust_balance(&mut self, view: &view::View, delta: f32) -> bool {
+        if matches!(self.list_kind, ListKind::Device) {
+            return false;
+        }
+        if let Some(node_id) = self.selected {
+            return view.adjust_balance(node_id, delta);
         }
         false
     }

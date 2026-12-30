@@ -1,0 +1,725 @@
+// SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// wiremix GUI — Slint UI. Built only with the `gui` cargo feature.
+//
+// The Rust side (`src/gui/`) keeps the authoritative PipeWire state and a
+// `wiremix::view::View` projection; it fills the `nodes`/`peaks`/`devices`
+// models and routes every control back through `Logic` callbacks, which run
+// `View` command methods against the live `wirehose` session. Callbacks carry
+// the *row index* (and, for dropdowns, the selected option index); Rust maps
+// indices to `ObjectId`s via the lists it cached when it last projected, so no
+// id ever has to round-trip through Slint's 32-bit `int`.
+
+import { Palette } from "std-widgets.slint";
+
+// One playback/recording/output/input node row of the mixer.
+export struct NodeRow {
+    title: string,
+    subtitle: string,
+    volume: float,        // perceptual percent, 0..150 (cube-root domain)
+    muted: bool,
+    is-default: bool,
+    can-default: bool,    // true on the Output/Input device tabs
+    target-labels: [string],
+    target-index: int,
+    show-target: bool,
+}
+
+// Live peak-meter levels for a node row, updated far more often than the
+// structural `NodeRow`, so it lives in its own model to avoid resetting the
+// volume slider mid-drag.
+export struct PeakRow {
+    left: float,          // 0..1, post-ballistics VU level
+    right: float,         // 0..1, only meaningful when `stereo`
+    stereo: bool,
+    active: bool,         // a capture stream is attached
+}
+
+// One device row on the Configuration tab.
+export struct DeviceRow {
+    title: string,
+    profile-labels: [string],
+    profile-index: int,
+}
+
+// The role colors of The Steelbore Standard §11.1. They have no values here:
+// Rust fills them in from the chosen palette, all at once.
+export global Theme {
+    in property <color> background;
+    in property <color> surface;
+    in property <color> surface-alt;
+    in property <color> foreground;
+    in property <color> accent;
+    in property <color> structure;
+    in property <color> success;
+    in property <color> error;
+    in property <color> warning;
+    in property <color> focus;
+    in property <color> border;
+    out property <length> radius: 8px;
+    out property <length> pad: 10px;
+    out property <length> gap: 8px;
+    out property <length> row-height: 86px;
+    out property <length> font: 14px;
+    out property <length> font-sm: 12px;
+}
+
+// Every user gesture flows out through here; Rust installs the handlers.
+export global Logic {
+    callback set-volume(int, float);   // row index, perceptual percent
+    callback toggle-mute(int);         // row index
+    callback set-default(int);         // row index
+    callback set-target(int, int);     // row index, target option index
+    callback set-profile(int, int);    // device row index, profile option index
+    callback select-tab(int);          // tab index
+    callback color-scheme-changed();   // the desktop's light/dark preference
+}
+
+// The standard widgets bring their own colors, so the controls below replace
+// them. Text is always `foreground`: some palettes' other colors are only
+// legible as symbols and borders.
+
+component PushButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <bool> enabled: true;
+    in property <bool> highlighted;
+    in property <bool> checkable;
+    callback clicked;
+    callback focused;
+
+    height: 30px;
+    min-width: caption.preferred-width + 24px;
+    background: Theme.surface-alt;
+    border-radius: 4px;
+    border-width: keys.has-focus || root.highlighted ? 2px : 1px;
+    border-color: keys.has-focus ? Theme.focus
+        : root.highlighted ? Theme.accent : Theme.border;
+    forward-focus: keys;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checkable && root.highlighted;
+    accessible-action-default => { root.clicked(); }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        changed has-focus => {
+            if (self.has-focus) { root.focused(); }
+        }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            keys.focus();
+            root.clicked();
+        }
+    }
+    caption := Text {
+        accessible-role: none;
+        text: root.text;
+        color: Theme.foreground;
+        font-size: Theme.font-sm;
+        font-weight: root.highlighted ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component VolumeSlider inherits Rectangle {
+    in property <float> value;
+    in property <float> maximum: 150;
+    in property <string> label;
+    callback edited(float);
+    callback focused;
+    // While dragging, follow the pointer rather than wait for PipeWire.
+    property <float> shown: pointer.pressed ? pointer.value : root.value;
+    property <float> fraction: clamp(root.shown / root.maximum, 0.0, 1.0);
+
+    height: 24px;
+    forward-focus: keys;
+
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.value);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: 1;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    accessible-action-set-value(v) => {
+        if (v.is-float()) {
+            root.edited(clamp(v.to-float(), 0, root.maximum));
+        }
+    }
+
+    function step(by: float) {
+        root.edited(clamp(round(root.value) + by, 0, root.maximum));
+    }
+
+    keys := FocusScope {
+        changed has-focus => {
+            if (self.has-focus) { root.focused(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow) {
+                root.step(1);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                root.step(-1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Rectangle {
+        height: 6px;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface-alt;
+        border-width: 1px;
+        border-color: Theme.border;
+        border-radius: 3px;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.fraction;
+            background: Theme.accent;
+            border-radius: 3px;
+        }
+    }
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        x: (parent.width - self.width) * root.fraction;
+        y: (parent.height - self.height) / 2;
+        background: Theme.foreground;
+        border-radius: 7px;
+        border-width: keys.has-focus ? 3px : 0px;
+        border-color: Theme.focus;
+    }
+    pointer := TouchArea {
+        property <float> value:
+            clamp(self.mouse-x / self.width, 0.0, 1.0) * root.maximum;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                keys.focus();
+                root.edited(self.value);
+            }
+        }
+        moved => { root.edited(self.value); }
+    }
+}
+
+component Dropdown inherits Rectangle {
+    in property <[string]> model;
+    in property <int> current-index;
+    in property <string> label;
+    callback selected(int);
+    callback focused;
+    property <length> item-height: 28px;
+    // The choice the keyboard is on while the popup is open.
+    property <int> highlighted;
+
+    height: 30px;
+    background: Theme.surface-alt;
+    border-radius: 4px;
+    border-width: keys.has-focus ? 2px : 1px;
+    border-color: keys.has-focus ? Theme.focus : Theme.border;
+    forward-focus: keys;
+
+    accessible-role: combobox;
+    accessible-label: root.label;
+    // Not `accessible-value`, which Linux screen readers cannot see here.
+    accessible-description: root.model[root.current-index];
+    accessible-expandable: true;
+    accessible-action-default => { root.open(); }
+    accessible-action-expand => { root.open(); }
+
+    function open() {
+        root.highlighted = root.current-index;
+        popup.show();
+    }
+
+    keys := FocusScope {
+        changed has-focus => {
+            if (self.has-focus) { root.focused(); }
+        }
+        key-pressed(event) => {
+            // Only open the popup: stepping through the choices here would
+            // apply each one, and one of them may turn the device off.
+            if (event.text == " " || event.text == Key.Return
+                || event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                root.open();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Text {
+            horizontal-stretch: 1;
+            accessible-role: none;
+            text: root.model[root.current-index];
+            color: Theme.foreground;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            accessible-role: none;
+            text: "▾";
+            color: Theme.foreground;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        clicked => {
+            keys.focus();
+            root.open();
+        }
+    }
+    popup := PopupWindow {
+        y: root.height;
+        width: root.width;
+        height: min(root.model.length, 10) * root.item-height + 2px;
+        choices := FocusScope {
+            accessible-role: list;
+            accessible-label: root.label;
+            accessible-delegate-focus: root.highlighted;
+            init => { self.focus(); }
+
+            function move-to(index: int) {
+                root.highlighted = clamp(index, 0, root.model.length - 1);
+                // Keep the highlighted choice in view.
+                scroller.viewport-y = clamp(scroller.viewport-y,
+                    scroller.height - (root.highlighted + 1) * root.item-height,
+                    -root.highlighted * root.item-height);
+            }
+
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) {
+                    self.move-to(root.highlighted - 1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    self.move-to(root.highlighted + 1);
+                    return accept;
+                }
+                if (event.text == " " || event.text == Key.Return) {
+                    root.selected(root.highlighted);
+                    popup.close();
+                    return accept;
+                }
+                if (event.text == Key.Escape) {
+                    popup.close();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                background: Theme.surface-alt;
+                border-width: 1px;
+                border-color: Theme.border;
+                scroller := Flickable {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    viewport-height: root.model.length * root.item-height;
+                    for item[i] in root.model: Rectangle {
+                        y: i * root.item-height;
+                        height: root.item-height;
+                        accessible-role: list-item;
+                        accessible-label: item;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: i == root.current-index;
+                        accessible-item-index: i;
+                        accessible-item-count: root.model.length;
+                        accessible-action-default => {
+                            root.selected(i);
+                            popup.close();
+                        }
+                        border-width:
+                            hover.has-hover || i == root.highlighted ? 1px : 0px;
+                        border-color: Theme.focus;
+                        Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: 100%;
+                            accessible-role: none;
+                            text: (i == root.current-index ? "✓ " : "") + item;
+                            color: Theme.foreground;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        hover := TouchArea {
+                            clicked => {
+                                root.selected(i);
+                                popup.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A scrolling column with a draggable scroll bar.
+component ScrollList inherits Rectangle {
+    in property <string> label;
+    property <length> hidden:
+        max(0px, column.preferred-height - root.height);
+
+    accessible-role: list;
+    accessible-label: root.label;
+
+    // Scroll until the row at `top` is in view.
+    public function reveal(top: length, size: length) {
+        view.viewport-y = clamp(view.viewport-y,
+            min(root.height - top - size, -top), -top);
+    }
+
+    view := Flickable {
+        width: root.width - (root.hidden > 0px ? 14px : 0px);
+        viewport-height: max(column.preferred-height, root.height);
+        interactive: false;
+        column := VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            @children
+        }
+    }
+    if root.hidden > 0px: Rectangle {
+        x: root.width - 8px;
+        width: 8px;
+        background: Theme.surface-alt;
+        thumb := Rectangle {
+            property <length> travel: parent.height - self.height;
+            height: parent.height * (root.height / column.preferred-height);
+            y: self.travel * (-view.viewport-y / root.hidden);
+            background: Theme.structure;
+            border-radius: 4px;
+            grip := TouchArea {
+                moved => {
+                    view.viewport-y = clamp(
+                        view.viewport-y - (self.mouse-y - self.pressed-y)
+                            * (root.hidden / thumb.travel),
+                        -root.hidden, 0px);
+                }
+            }
+        }
+    }
+}
+
+// A single horizontal level bar filling left-to-right by `level` (0..1).
+component Bar inherits Rectangle {
+    in property <float> level;
+    background: Theme.surface-alt;
+    border-radius: 2px;
+    clip: true;
+    Rectangle {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        width: parent.width * clamp(root.level, 0.0, 1.0);
+        // Solid, because blending two roles makes a color of neither.
+        background: root.level >= 1.0 ? Theme.error
+            : root.level > 0.7 ? Theme.warning : Theme.success;
+        border-radius: 2px;
+    }
+}
+
+// Mono (one bar) or stereo (two bars) peak meter for a node.
+component Meter inherits VerticalLayout {
+    in property <PeakRow> peak;
+    spacing: 3px;
+    Bar {
+        level: root.peak.active ? root.peak.left : 0.0;
+        height: root.peak.stereo ? 6px : 9px;
+    }
+    if root.peak.stereo: Bar {
+        level: root.peak.active ? root.peak.right : 0.0;
+        height: 6px;
+    }
+}
+
+// One mixer strip: labels + meter on the left, controls on the right.
+component NodeRowView inherits Rectangle {
+    in property <int> index;
+    in property <NodeRow> node;
+    in property <PeakRow> peak;
+    in property <bool> show-meter;
+    callback focused;
+
+
+    height: Theme.row-height;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius;
+    accessible-role: groupbox;
+    accessible-label: root.node.title;
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.pad;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text {
+                text: root.node.title;
+                color: Theme.foreground;
+                font-size: Theme.font;
+                font-weight: 600;
+                overflow: elide;
+            }
+            if root.node.subtitle != "": Text {
+                text: root.node.subtitle;
+                color: Theme.foreground;
+                font-size: Theme.font-sm;
+                overflow: elide;
+            }
+            if root.show-meter: Meter {
+                peak: root.peak;
+            }
+        }
+
+        VerticalLayout {
+            width: 240px;
+            spacing: 6px;
+            alignment: center;
+            HorizontalLayout {
+                spacing: Theme.gap;
+                VolumeSlider {
+                    horizontal-stretch: 1;
+                    label: "Volume of " + root.node.title;
+                    value: root.node.volume;
+                    focused => { root.focused(); }
+                    edited(v) => {
+                        Logic.set-volume(root.index, v);
+                    }
+                }
+                Text {
+                    // The slider already says this.
+                    accessible-role: none;
+                    width: 44px;
+                    text: round(root.node.volume) + "%";
+                    color: Theme.foreground;
+                    font-size: Theme.font-sm;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            if root.node.show-target: Dropdown {
+                label: "Target of " + root.node.title;
+                model: root.node.target-labels;
+                current-index: root.node.target-index;
+                focused => { root.focused(); }
+                selected(option) => {
+                    Logic.set-target(root.index, option);
+                }
+            }
+        }
+
+        VerticalLayout {
+            width: 110px;
+            spacing: 6px;
+            alignment: center;
+            PushButton {
+                text: root.node.muted ? "Unmute" : "Mute";
+                label: "Mute " + root.node.title;
+                checkable: true;
+                highlighted: root.node.muted;
+                focused => { root.focused(); }
+                clicked => {
+                    Logic.toggle-mute(root.index);
+                }
+            }
+            if root.node.can-default: PushButton {
+                text: root.node.is-default ? "★ Default" : "Set Default";
+                label: "Use " + root.node.title + " by default";
+                checkable: true;
+                highlighted: root.node.is-default;
+                focused => { root.focused(); }
+                clicked => {
+                    Logic.set-default(root.index);
+                }
+            }
+        }
+    }
+}
+
+// One device strip on the Configuration tab: title + profile selector.
+component DeviceRowView inherits Rectangle {
+    in property <int> index;
+    in property <DeviceRow> device;
+
+    callback focused;
+
+    height: 64px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius;
+    accessible-role: groupbox;
+    accessible-label: root.device.title;
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.pad;
+        Text {
+            horizontal-stretch: 1;
+            text: root.device.title;
+            color: Theme.foreground;
+            font-size: Theme.font;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            width: 280px;
+            alignment: center;
+            Dropdown {
+                label: "Profile of " + root.device.title;
+                model: root.device.profile-labels;
+                current-index: root.device.profile-index;
+                focused => { root.focused(); }
+                selected(option) => {
+                    Logic.set-profile(root.index, option);
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    in property <[string]> tab-titles;
+    in property <int> current-tab;
+    in property <[NodeRow]> nodes;
+    in property <[PeakRow]> peaks;
+    in property <[DeviceRow]> devices;
+    in property <bool> is-device-tab;
+    in property <bool> ready;
+    in property <bool> show-meters: true;
+    in property <bool> prefers-contrast;
+    in property <string> empty-text: "No items.";
+
+    out property <bool> prefers-dark:
+        Palette.color-scheme == ColorScheme.dark;
+    out property <bool> prefers-light:
+        Palette.color-scheme == ColorScheme.light;
+    changed prefers-dark => { Logic.color-scheme-changed(); }
+    changed prefers-light => { Logic.color-scheme-changed(); }
+
+    title: "wiremix";
+    preferred-width: 880px;
+    preferred-height: 640px;
+    min-width: 560px;
+    min-height: 360px;
+    background: Theme.background;
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: Theme.gap;
+
+        // Header: wordmark + tab bar.
+        HorizontalLayout {
+            spacing: Theme.gap;
+            vertical-stretch: 0;
+            Text {
+                text: "wiremix";
+                color: Theme.foreground;
+                font-size: 20px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            for t[i] in root.tab-titles: PushButton {
+                text: t;
+                checkable: true;
+                highlighted: i == root.current-tab;
+                clicked => {
+                    Logic.select-tab(i);
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+
+            if !root.ready: Text {
+                width: 100%;
+                height: 100%;
+                text: "Connecting to PipeWire…";
+                color: Theme.foreground;
+                font-size: Theme.font;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if root.ready && !root.is-device-tab && root.nodes.length == 0: Text {
+                width: 100%;
+                height: 100%;
+                text: root.empty-text;
+                color: Theme.foreground;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if root.ready && root.is-device-tab && root.devices.length == 0: Text {
+                width: 100%;
+                height: 100%;
+                text: root.empty-text;
+                color: Theme.foreground;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if root.ready && !root.is-device-tab: node-list := ScrollList {
+                label: root.tab-titles[root.current-tab];
+                width: 100%;
+                height: 100%;
+                for n[i] in root.nodes: NodeRowView {
+                    index: i;
+                    node: n;
+                    peak: root.peaks[i];
+                    show-meter: root.show-meters;
+                    focused => {
+                        node-list.reveal(self.y, self.height);
+                    }
+                }
+            }
+
+            if root.ready && root.is-device-tab: device-list := ScrollList {
+                label: root.tab-titles[root.current-tab];
+                width: 100%;
+                height: 100%;
+                for d[i] in root.devices: DeviceRowView {
+                    index: i;
+                    device: d;
+                    focused => {
+                        device-list.reveal(self.y, self.height);
+                    }
+                }
+            }
+        }
+    }
+}

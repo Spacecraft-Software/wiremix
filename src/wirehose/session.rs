@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Sowell <tom@ldtlb.com>
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! Setup and teardown of PipeWire monitoring.
 //!
 //! [`Session::spawn()`] starts a PipeWire monitoring thread.
@@ -67,7 +70,10 @@ impl Session {
     }
 }
 
-/// Wrapper for handling PipeWire initialization/deinitialization.
+/// Wrapper for handling PipeWire initialization.
+///
+/// There is no matching `pipewire::deinit()`: it may only be called once per
+/// process, and no later session could connect. Exiting frees everything.
 fn run<F: EventHandler>(
     remote: Option<String>,
     rx: pipewire::channel::Receiver<Command>,
@@ -75,10 +81,6 @@ fn run<F: EventHandler>(
     shutdown_fd: Arc<EventFd>,
 ) -> Result<()> {
     pipewire::init();
-
-    let _guard = scopeguard::guard((), |_| unsafe {
-        pipewire::deinit();
-    });
 
     let main_loop = MainLoopRc::new(None)?;
     let sender = Rc::new(EventSender::new(handler, main_loop.downgrade()));

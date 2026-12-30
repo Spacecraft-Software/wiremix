@@ -1,0 +1,528 @@
+\input texinfo @c -*-texinfo-*-
+@c SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+@c SPDX-License-Identifier: CC-BY-SA-4.0
+@c %**start of header
+@set VERSION 0.12.0
+@set UPDATED 2026-12-30
+@setfilename wiremix.info
+@settitle wiremix @value{VERSION}
+@documentencoding UTF-8
+@c %**end of header
+
+@copying
+This manual documents wiremix, a dual-mode (TUI + agent-native CLI) mixer for
+PipeWire, version @value{VERSION}.
+
+Copyright @copyright{} 2026 Mohamed Hammad & Spacecraft Software.
+
+wiremix is a fork of the upstream wiremix by Thomas Sowell
+(@url{https://github.com/tsowell/wiremix}); see the @file{CREDITS.md} file.
+
+@quotation
+Permission is granted to copy, distribute and/or modify this document under the
+terms of the Creative Commons Attribution-ShareAlike 4.0 International License
+(@url{https://creativecommons.org/licenses/by-sa/4.0/}).
+@end quotation
+@end copying
+
+@dircategory Sound
+@direntry
+* wiremix: (wiremix).           Dual-mode TUI + CLI mixer for PipeWire.
+@end direntry
+
+@titlepage
+@title wiremix
+@subtitle A dual-mode (TUI + agent-native CLI) mixer for PipeWire
+@subtitle Version @value{VERSION}
+@author Mohamed Hammad
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@contents
+
+@ifnottex
+@node Top
+@top wiremix
+
+@insertcopying
+@end ifnottex
+
+@menu
+* Introduction::                What wiremix is.
+* Invocation::                  Running wiremix and choosing a mode.
+* Interactive TUI::             The terminal user interface.
+* Interactive Prompt::          Typing commands, with questions and completion.
+* Command-Line Interface::      Noun-verb commands for scripts and agents.
+* Global Flags::                Flags accepted by every command.
+* JSON Output and Exit Codes::  The machine-readable contract.
+* Configuration::               The @file{wiremix.toml} configuration file.
+* Accessibility::               Screen readers, high contrast, and color vision.
+* Reporting Bugs::              Maintainer and contact.
+@end menu
+
+@node Introduction
+@chapter Introduction
+
+wiremix lets you adjust volumes, route audio between devices and applications,
+and configure audio device settings such as input/output ports and profiles on
+a @uref{https://pipewire.org/, PipeWire} system.
+
+It is @dfn{dual-mode}: an interactive terminal user interface (TUI) for humans,
+and a machine-readable, agent-native command-line interface (CLI) for scripts
+and AI agents. Running @command{wiremix} with no subcommand starts the TUI;
+running a subcommand such as @samp{wiremix node list --json} performs a
+one-shot command and exits.
+
+The TUI is modeled on @command{ncpamixer}, which was itself inspired by
+@command{pavucontrol}.
+
+@node Invocation
+@chapter Invocation
+
+@example
+wiremix [GLOBAL-FLAGS] [SUBCOMMAND ...]
+@end example
+
+The packages also install the command under the name @command{audio-mixer}. It is
+the same program, and it calls itself @command{wiremix} in its output for
+scripts.
+
+@subheading Choosing a mode
+
+With no subcommand, wiremix runs the interactive TUI (@pxref{Interactive TUI}).
+With a subcommand, it runs that one-shot command and exits
+(@pxref{Command-Line Interface}).
+
+@subheading Output-mode detection
+
+For subcommands, the output rendering is resolved by this cascade (first match
+wins):
+
+@enumerate
+@item An explicit @option{--json} or @option{--format} flag.
+@item An agent environment: @env{AI_AGENT}, @env{AGENT}, or @env{CI} set
+(forces JSON, no color, non-interactive).
+@item @code{stdout} is a terminal: human-readable output.
+@item @code{stdout} is piped or redirected: JSON.
+@end enumerate
+
+@env{AI_AGENT} and @env{AGENT} count when set to any non-empty value; @env{CI}
+does not count when it is @samp{0} or @samp{false}.
+
+In a terminal, messages on @code{stderr} are colored to match the theme.
+@option{--color} (@code{never}, @code{always} or @code{auto}) and
+@option{--no-color} control this, followed by the @env{FORCE_COLOR},
+@env{NO_COLOR} and @env{CLICOLOR} variables. Turning color off also applies to
+the TUI, except when you select a high-contrast or similar variant by name.
+Machine-readable output is never colored.
+
+@option{--format explore} selects the TUI explicitly. The TUI does @emph{not}
+start in an agent environment, when @code{stdout} is not a terminal, or when
+@env{TERM} is @samp{dumb} and accessible mode is off (@pxref{Accessibility}).
+Without a subcommand, wiremix then prints a warning
+and the output of @samp{wiremix node list --json}.
+
+@subheading TUI options
+
+These options configure the TUI and are also honored when running it:
+@option{-c}/@option{--config}, @option{-r}/@option{--remote},
+@option{-f}/@option{--fps}, @option{-s}/@option{--char-set},
+@option{-t}/@option{--theme}, @option{-p}/@option{--peaks},
+@option{--mouse}/@option{--no-mouse}, @option{--tab},
+@option{-T}/@option{--tabs}, @option{-m}/@option{--max-volume-percent},
+@option{--enforce-max-volume}, and @option{--lazy-capture}. Run
+@samp{wiremix --help} for the full list, or see @ref{Configuration} for the
+equivalent file settings.
+
+@node Interactive TUI
+@chapter Interactive TUI
+
+Run @command{wiremix} with no arguments to open the mixer. Tabs across the top
+select Playback, Recording, Output Devices, Input Devices, and Configuration.
+
+Everything except quitting can also be done with the mouse: click the numeric
+volume percentage to toggle muting, scroll lists with the wheel, and
+right-click to set the default source/sink.
+
+@subheading Default key bindings
+
+@multitable @columnfractions .35 .65
+@headitem Input @tab Action
+@item q @tab Quit
+@item m @tab Toggle mute
+@item d @tab Set default source/sink
+@item l / Right @tab Increment volume
+@item h / Left @tab Decrement volume
+@item Enter / c @tab Open dropdown or choose
+@item Esc @tab Cancel dropdown
+@item j / Down @tab Move down
+@item k / Up @tab Move up
+@item H / Shift+Tab @tab Select previous tab
+@item L / Tab @tab Select next tab
+@item ` @tab Set volume 0%
+@item 1 @dots{} 9 @tab Set volume 10% @dots{} 90%
+@item 0 @tab Set volume 100%
+@item ? @tab Toggle help screen
+@end multitable
+
+Key bindings are fully configurable (@pxref{Configuration}). For a version that
+works with a screen reader, @pxref{Accessibility}.
+
+@node Interactive Prompt
+@chapter Interactive Prompt
+
+@samp{wiremix --interactive}, or @samp{wiremix -i}, opens a prompt that takes
+the commands of the next chapter, without @samp{wiremix} in front. A command
+that lacks something asks for it: nodes, devices, targets and profiles are
+chosen from a numbered list. Press @kbd{Enter} on an empty line to cancel.
+
+@example
+wiremix> node set-volume
+  1. Built-in Audio (output, 41%, default)
+  2. Firefox (playback, 100%)
+Which node? 1-2, or Enter to cancel: 2
+Volume in percent (now 100)? 60
+@end example
+
+@kbd{Tab} completes commands and options, and @kbd{Up} brings back earlier
+lines. @samp{help} lists the commands, @samp{help node set-volume} explains one,
+and @samp{exit} or @kbd{Ctrl+D} leaves. @kbd{Ctrl+C} stops @samp{node watch},
+@samp{device watch} and @samp{node meter} and returns to the prompt.
+
+Options given at the start, such as @option{--dry-run} or @option{--json}, apply
+to every line. With a command, @option{--interactive} asks for what that command
+lacks, runs it, and exits:
+
+@example
+wiremix -i node set-target
+@end example
+
+Questions need a terminal, so @option{--interactive} is an error in a pipe and
+for agents and CI. Without it, wiremix never asks: a command that lacks
+something fails with exit code 2.
+
+@node Command-Line Interface
+@chapter Command-Line Interface
+
+The CLI follows a @code{noun verb} structure. Every data-returning command
+supports @option{--json} (@pxref{JSON Output and Exit Codes}); every write
+command supports @option{--dry-run}. Object ids come from the corresponding
+@code{list} command and are @emph{not} stable across PipeWire restarts; the
+@code{serial} and @code{name} fields let you re-resolve a target.
+
+Wherever a command takes an @var{id}, you can pass @option{--name @var{name}}
+instead. It matches a case-insensitive part of the name. For nodes it also
+accepts @samp{@@DEFAULT_SINK@@} and @samp{@@DEFAULT_SOURCE@@}.
+
+@subheading nodes
+
+Nodes are streams and device endpoints --- anything with a volume you can set.
+
+@table @samp
+@item node list [--kind @var{kind}] [--name @var{text}]
+List controllable nodes (with @code{kind}, volumes, mute, default flags).
+@option{--kind} takes the name of a TUI tab: @samp{playback}, @samp{recording},
+@samp{output} or @samp{input}. @option{--name} filters by name or title.
+@item node watch [--kind @var{kind}] [--name @var{text}] [--duration @var{seconds}]
+List the nodes, then report every change, whichever program makes it. The
+@code{event} of each record is @samp{present}, @samp{added}, @samp{changed} or
+@samp{removed}, and @code{changed} names the fields that changed.
+@item node meter @var{id} [--duration @var{seconds}] [--interval @var{seconds}]
+Report the peak level of each channel, as an amplitude (@code{peaks}) and in
+decibels from -60 to 6 (@code{peaks_db}).
+@item node get @var{id}
+Show one node, including the @code{targets} it can be switched to.
+@item node set-volume @var{id} @var{percent}@dots{}
+Set a node's volume (100 = unity). One percentage applies to all channels; pass
+one per channel to set them independently. With @option{--relative}, change the
+volume by @var{percent}, which may be negative.
+@item node balance @var{id} @var{balance}
+Set a stereo node's balance, from -1.0 (left) through 0 to 1.0 (right). With
+@option{--relative}, shift it by @var{balance}.
+@item node mute @var{id} [--on | --off | --toggle]
+Mute, unmute, or toggle a node. The default is to toggle.
+@item node set-default @var{id}
+Set a sink node as the default sink, or a source node as the default source.
+@item node set-target @var{id} @var{target}
+Route a stream to the node with id @var{target}, or to @samp{default}. For a
+device node, @var{target} is the index of a port. @samp{node get} lists the
+choices.
+@end table
+
+@subheading devices
+
+@table @samp
+@item device list [--name @var{text}]
+List devices with their profiles.
+@item device watch [--name @var{text}] [--duration @var{seconds}]
+List the devices, then report every change, like @samp{node watch}.
+@item device get @var{id}
+Show one device: the active profile and all available profiles.
+@item device set-profile @var{id} @var{index}
+Switch a device to the profile with the given index (see @samp{device get}).
+@end table
+
+@subheading other
+
+@table @samp
+@item link list
+List links (connections) between nodes.
+@item metadata list
+List metadata objects and their properties.
+@item metadata get [--name @var{name}]
+Show one metadata object; @var{name} defaults to @samp{default}.
+@item server info
+Show the default sink/source, object counts, and the connected remote.
+@item schema [@var{command}]
+Print the JSON Schema (Draft 2020-12) describing the whole CLI, or one command
+such as @samp{node list}. With @option{--format} set to @code{anthropic},
+@code{openai}, @code{gemini} or @code{mcp}, print tool definitions for that
+tool-calling API instead.
+@item describe
+Print a capability manifest of the CLI.
+@end table
+
+@subheading Live commands
+
+@samp{node watch}, @samp{device watch} and @samp{node meter} run until
+@option{--duration} is over or you press @kbd{Ctrl+C}. In a terminal and with
+@samp{--format jsonl}, they write each record at once. The other formats are
+single documents that are written at the end, so they need @option{--duration}.
+
+@node Global Flags
+@chapter Global Flags
+
+These flags are accepted by every subcommand.
+
+@table @option
+@item --json
+Alias for @option{--format json}.
+@item --format @var{fmt}
+One of @code{json}, @code{jsonl}, @code{yaml}, @code{csv}, or @code{explore}
+(the TUI). CSV has no envelope, so its metadata goes to @code{stderr}.
+@item --fields @var{a,b,@dots{}}
+Restrict output records to the listed fields, reducing token cost for agents.
+A field that no record has produces a warning.
+@item --dry-run
+Emit the action plan as JSON and make no changes (write commands).
+@item -v, --verbose
+Diagnostic output to @code{stderr}. Cannot be combined with @option{--quiet}.
+@item -q, --quiet
+Suppress non-error @code{stderr}.
+@item --color @var{when}
+@code{never}, @code{always}, or @code{auto}. Controls the color of messages and
+of the TUI. Data is never colored.
+@item --no-color
+Disable color.
+@item --absolute-time
+Render absolute time. Output is always ISO 8601 UTC regardless.
+@item -0, --print0
+NUL-terminate output for filename-safe piping.
+@item --yes, --force
+Skip confirmation in non-interactive mode.
+@item --interactive, -i
+Open a prompt, or ask for what the command lacks (@pxref{Interactive Prompt}).
+@item --no-interactive
+Never ask for anything, and list the nodes instead of starting the TUI.
+@item --accessible, --no-accessible
+Turn accessible mode on or off (@pxref{Accessibility}).
+@item -h, --help
+Print help.
+@item -V, --version
+Print version and maintainer attribution, as JSON with @option{--json}.
+@end table
+
+@node JSON Output and Exit Codes
+@chapter JSON Output and Exit Codes
+
+@subheading The response envelope
+
+Every @option{--json} response is a single JSON document:
+
+@example
+@{
+  "metadata": @{ "tool", "version", "command", "timestamp", @dots{} @},
+  "data": @dots{}
+@}
+@end example
+
+@code{stdout} carries data only; diagnostics and errors go to @code{stderr}.
+Timestamps are ISO 8601 UTC with a @code{Z} suffix. With @option{--format
+jsonl}, list records are emitted one JSON object per line (no envelope).
+
+@subheading Structured errors
+
+In machine mode a non-zero exit also prints an error object to @code{stderr}.
+Its @code{hint} field is a @emph{runnable} command, not prose:
+
+@example
+@{"error": @{"code": "NOT_FOUND", "exit_code": 3,
+  "message": "no node with id 999",
+  "hint": "wiremix node list --json", @dots{}@}@}
+@end example
+
+@subheading Warnings and notes
+
+Other messages use a @code{diagnostic} object with a @code{severity} of
+@code{warn} or @code{info}, one per line on @code{stderr}. In a terminal they
+appear as @samp{[WARN]} and @samp{[INFO]} lines, and errors as @samp{[ERROR]}.
+
+@subheading Exit codes
+
+@multitable @columnfractions .15 .85
+@headitem Code @tab Meaning
+@item 0 @tab Success
+@item 1 @tab General failure
+@item 2 @tab Usage error (bad arguments)
+@item 3 @tab Resource not found
+@item 4 @tab Permission denied
+@item 5 @tab Conflict
+@end multitable
+
+@node Configuration
+@chapter Configuration
+
+wiremix reads an optional TOML configuration file, searched for in this order:
+
+@enumerate
+@item the path given with @option{-c}/@option{--config};
+@item @file{$XDG_CONFIG_HOME/wiremix/wiremix.toml};
+@item @file{~/.config/wiremix/wiremix.toml}.
+@end enumerate
+
+The file is merged onto the built-in defaults, so it need only specify what you
+want to change. Command-line options override the corresponding file settings.
+
+The bundled @file{wiremix.toml} in the source repository is both an example and
+the canonical reference for every option and default. It documents:
+
+@table @asis
+@item Basic options
+@code{remote}, @code{fps}, @code{mouse}, @code{peaks}, @code{char_set},
+@code{theme}, @code{tab}, @code{tabs}, @code{max_volume_percent},
+@code{enforce_max_volume}, and @code{lazy_capture}.
+@item Key bindings
+Every action can be bound to keys; both CUA-style and @code{hjkl}/Vim-style
+navigation are supported.
+@item Themes
+Colors and attributes for each UI element. The default is @code{steelbore}. It
+is one of a family of palettes, which also has light and high-contrast versions
+and versions for color-vision deficiency. @code{steelbore-classic} is the look
+of earlier versions, and @code{default}, @code{nocolor} and @code{plain} come
+from upstream. @samp{wiremix describe} lists every theme. Select one with
+@code{theme = "steelbore"} or @option{-t steelbore}.
+
+If you do not select a theme, the first of these that names a usable one
+decides: @file{$XDG_CONFIG_HOME/steelbore/theme.toml}, the
+@env{SPACECRAFT_THEME} variable, @file{/etc/steelbore/theme.toml}, and, in the
+desktop app, the desktop's light or dark preference. A name that does not exist
+is skipped with a warning.
+@item Character sets
+The symbols used in the interface: @code{default}, @code{compat}, and
+@code{extracompat}.
+@item Filters and names
+Rules to hide objects, and templates to customize how streams, endpoints, and
+devices are named, based on their PipeWire properties.
+@end table
+
+@node Accessibility
+@chapter Accessibility
+
+@dfn{Accessible mode} makes wiremix usable with a screen reader. It is off
+unless you, or your terminal, ask for it. The first of these that is set
+decides:
+
+@enumerate
+@item the @option{--accessible} or @option{--no-accessible} option;
+@item the @env{SPACECRAFT_A11Y} variable, set to @samp{1} or @samp{0};
+@item @code{enabled} in the @code{[accessibility]} table of the configuration
+file;
+@item @env{TERM} set to @samp{dumb}, or @env{GTK_MODULES} listing both
+@samp{gail} and @samp{atk}, which turn it on.
+@end enumerate
+
+@option{--verbose} reports the result and what decided it. @env{NO_COLOR} turns
+off color, but it does not turn on accessible mode.
+
+In accessible mode:
+
+@itemize
+@item The TUI works line by line, as described below.
+@item Commands print lists of @samp{field: value} lines instead of tables, with
+a blank line between items. Machine-readable output does not change.
+@item The high-contrast version of the theme is used, unless you selected a
+version by name or turned color off.
+@item Peak meters are off unless you ask for them with @option{--peaks} or
+@code{peaks}. The line-by-line TUI never shows them.
+@end itemize
+
+@subheading The line-by-line TUI
+
+It has the same tabs, actions and key bindings as the full-screen TUI, but it
+only ever adds lines: it does not redraw, move the cursor, or use color or the
+mouse. Moving to an item prints its position, name and properties. After that,
+only what changes is printed, including changes made by other programs. A key
+that has no effect prints the reason. Press @kbd{?} for the list of keys.
+
+@example
+Tab: Output Devices, 3 of 5. 2 items.
+
+1 of 2: Built-in Audio
+volume: 41%
+muted: no
+default: yes
+port: Speakers
+@end example
+
+@subheading Without the TUI
+
+Every action also has a command, for scripts, a preferred shell, or the prompt
+(@pxref{Interactive Prompt}):
+
+@multitable @columnfractions .45 .55
+@headitem Action @tab Command
+@item Browse a tab @tab @samp{node list --kind}, @samp{device list}
+@item Filter the list @tab @samp{node list --name}
+@item Follow changes @tab @samp{node watch}, @samp{device watch}
+@item Read the peak meters @tab @samp{node meter}
+@item Set the volume @tab @samp{node set-volume}
+@item Change the volume @tab @samp{node set-volume --relative}
+@item Shift the balance @tab @samp{node balance --relative}
+@item Toggle mute @tab @samp{node mute}
+@item Set the default device @tab @samp{node set-default}
+@item Choose a target or port @tab @samp{node set-target}
+@item Choose a profile @tab @samp{device set-profile}
+@end multitable
+
+@subheading The desktop app
+
+Controls in @command{wiremix-gui} have names and roles for screen readers, and
+all of them work with the keyboard: @kbd{Tab} moves between controls, the left
+and right arrows change a volume, and @kbd{Space} or @kbd{Enter} presses a
+button or opens a menu. In a menu, use the up and down arrows, @kbd{Enter} to
+choose and @kbd{Esc} to cancel. The desktop's high-contrast and reduced-motion
+settings are read when the app starts. They change the colors and hide the peak
+meters, whether or not accessible mode is on.
+
+@subheading Color vision and low vision
+
+Every Steelbore palette has versions for color-vision deficiency, whose names
+end in @code{-cvd}. Color is never the only sign of a state. The size and font
+of the TUI come from your terminal.
+@uref{https://www.brailleinstitute.org/freefont/, Atkinson Hyperlegible Mono} is
+a free font designed for low vision.
+
+@node Reporting Bugs
+@chapter Reporting Bugs
+
+wiremix is maintained by Mohamed Hammad
+(@email{Mohamed.Hammad@@SpacecraftSoftware.org}) under the Spacecraft Software
+umbrella. See @url{https://Wiremix.SpacecraftSoftware.org/}.
+
+For security-sensitive issues, do not open a public report; email the
+maintainer, as described in @file{SECURITY.md}. See the @file{CONTRIBUTING.md} file in the source repository for
+contribution guidelines.
+
+@bye

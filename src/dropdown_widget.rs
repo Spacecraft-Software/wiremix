@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Sowell <tom@ldtlb.com>
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! A Ratatui widget for a dropdown menu of options pertaining to a node or device
 //! widget.
 
@@ -64,6 +67,7 @@ impl StatefulWidget for DropdownWidget<'_> {
         ));
 
         Clear.render(dropdown_area, buf);
+        buf.set_style(dropdown_area, self.config.theme.base);
 
         let highlight_symbol =
             format!("{} ", self.config.char_set.dropdown_selector);

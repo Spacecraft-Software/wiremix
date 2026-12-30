@@ -1,12 +1,27 @@
 # wiremix
 
-wiremix is a simple TUI audio mixer for PipeWire. You can use it to adjust
+wiremix is a simple audio mixer for PipeWire. You can use it to adjust
 volumes, route audio between devices and applications, and configure audio
 device settings like input/output ports and profiles.
+
+It is **dual-mode**: an interactive TUI for humans and a machine-readable,
+agent-native CLI (`--json`, noun-verb subcommands, `schema`/`describe`) for
+automation and AI agents. Run `wiremix` for the TUI; run e.g.
+`wiremix node list --json` for structured output. An **optional desktop GUI**
+(`wiremix-gui`, built with the `gui` feature) is available as a third frontend
+— see [Desktop GUI](#desktop-gui).
 
 wiremix's interface is more or less a clone of the wonderful
 [ncpamixer](https://github.com/fulhax/ncpamixer) which was itself inspired by
 pavucontrol, so users of either should find it familiar.
+
+> **Spacecraft Software fork.** This is a fork of the upstream
+> [wiremix](https://github.com/tsowell/wiremix) by Thomas Sowell (dual
+> `MIT OR Apache-2.0`), maintained under the Spacecraft Software umbrella and
+> relicensed `GPL-3.0-or-later`. The combined work conforms to The Steelbore
+> Standard and the Spacecraft Software CLI Standard. See
+> [`CREDITS.md`](./CREDITS.md) for upstream attribution and
+> [`NOTICE.md`](./NOTICE.md) for posture.
 
 Issues and pull requests are welcome!
 
@@ -27,7 +42,29 @@ dependencies:
 * Debian: `sudo apt install libpipewire-0.3-dev pkg-config clang` (you will
   also need to install a somewhat recent Rust toolchain - rustup is one way)
 
-Then install wiremix with `cargo install wiremix`
+Then build this fork from a copy of the repository:
+
+```sh
+cargo build --release
+install -Dm755 target/release/wiremix ~/.local/bin/wiremix
+ln -s wiremix ~/.local/bin/audio-mixer  # optional second name
+```
+
+The packages above and `cargo install wiremix` give you the upstream version,
+without the changes in this fork.
+
+### Packages of this fork
+
+With Nix, run it from a copy of the repository:
+
+```sh
+nix run .                               # TUI and commands
+nix shell .#wiremix-gui -c wiremix-gui  # with the desktop app
+```
+
+`packaging/` has package definitions for Nix, GNU Guix and Arch Linux. They
+download the release archive of this fork from GitHub, and do not include the
+desktop app. All of them also install the command as `audio-mixer`.
 
 ## Quick Start
 
@@ -43,9 +80,9 @@ Then install wiremix with `cargo install wiremix`
 ## Command-line Options
 
 ```
-PipeWire mixer
+Dual-mode (TUI + agent-native CLI) mixer for PipeWire
 
-Usage: wiremix [OPTIONS]
+Usage: wiremix [OPTIONS] [COMMAND]
 
 Options:
   -c, --config <FILE>
@@ -57,14 +94,14 @@ Options:
   -s, --char-set <NAME>
           Character set to use [built-in sets: default, compat, extracompat]
   -t, --theme <NAME>
-          Theme to use [built-in themes: default, nocolor, plain]
+          Theme to use, such as steelbore, default, nocolor or plain. `wiremix describe` lists them all. Without it, the system theme is used
   -p, --peaks <PEAKS>
           Audio peak meters [possible values: off, mono, auto]
       --no-mouse
           Disable mouse support
       --mouse
           Enable mouse support
-  -v, --tab <TAB>
+      --tab <TAB>
           Initial tab view [possible values: playback, recording, output, input,
           configuration]
   -T, --tabs <TABS>...
@@ -81,6 +118,16 @@ Options:
       --lazy-capture
           Only monitor peak levels of on-screen nodes (reduces CPU usage, but
           peaks appear with a slight delay)
+  -i, --interactive
+          Open a command prompt, or ask for whatever the given command needs
+      --no-interactive
+          Never ask for anything, and list the nodes instead of starting the TUI
+      --accessible
+          Turn on accessible mode: a line-by-line TUI for screen readers, lists
+          instead of tables, and high contrast
+      --no-accessible
+          Turn off accessible mode, whatever the environment or configuration
+          says
   -h, --help
           Print help
   -V, --version
@@ -88,6 +135,8 @@ Options:
 ```
 
 Command-line options override corresponding settings in the configuration file.
+These are the TUI options; see [Machine-readable CLI](#machine-readable-cli) for
+the subcommands and their flags.
 
 ## Input Bindings
 
@@ -126,6 +175,8 @@ less-intuitive mouse controls are:
 | 9             | Set volume 90%          |
 | 0             | Set volume 100%         |
 | ?             | Toggle help screen      |
+| /             | Search/filter the list  |
+| , / .         | Shift balance left/right|
 
 ## Configuration
 
@@ -159,7 +210,7 @@ the configuration file.
 mouse = true
 peaks = "auto"
 char_set = "default"
-theme = "default"
+theme = "steelbore"
 tab = "playback"
 tabs = [ "playback", "recording", "output", "input", "configuration" ]
 max_volume_percent = 150.0
@@ -220,11 +271,25 @@ similar to character sets in that you can define your own themes and switch
 between them with the `theme` configuration option or the `-t`/`--theme`
 command-line arguments.
 
-There are three built-in themes:
+The built-in themes are:
 
-1. `default` is the default theme.
-2. `nocolor` uses no color, only attributes.
-3. `plain` uses only the default style - no colors or attributes.
+1. `steelbore`, the default: light gray text with orange and violet on dark
+   blue (Steelbore Standard §11).
+2. The rest of the Steelbore palette family, such as `steelbore-blue`,
+   `steelbore-green`, `tokyonight` and the light `steelbore-dawn`, with
+   high-contrast versions and versions for color-vision deficiency.
+   `wiremix describe` lists them all.
+3. `steelbore-classic`, the amber and blue look of earlier versions.
+4. `default` is the upstream theme, using your terminal's default colors. Select
+   it with `theme = "default"` or `-t default`.
+5. `nocolor` uses no color, only attributes.
+6. `plain` uses only the default style - no colors or attributes.
+
+If you do not choose a theme, wiremix follows the system theme: the shared
+declaration in `~/.config/steelbore/theme.toml`, then the `SPACECRAFT_THEME`
+variable, then `/etc/steelbore/theme.toml`. `NO_COLOR` turns color off. Run
+`wiremix server info --verbose` in a terminal to see which theme is in use and
+why.
 
 The configuration file allows for both modifying built-in themes and creating
 custom ones.
@@ -308,3 +373,139 @@ types = [ "stream" ]
 matches = [ { "node.name" = "mpv" } ]
 templates = [ "{node:media.name}" ]
 ```
+
+## Accessibility
+
+`wiremix --accessible` replaces the full-screen TUI with one that works line by
+line, for screen readers. It has the same tabs, actions and keybindings, and
+prints only what changed. Commands print lists instead of tables, and
+high-contrast colors are used. You can also turn it on with `SPACECRAFT_A11Y=1`
+or in the configuration file:
+
+```toml
+[accessibility]
+enabled = true
+```
+
+It is off by default. The desktop app works with a screen reader and the
+keyboard, and follows the desktop's high-contrast and reduced-motion settings.
+The Accessibility chapter of the manual (`doc/wiremix.texi`) has the details.
+
+## Command line
+
+Everything the TUI does can also be done with commands, in two ways:
+
+- **Interactive:** `wiremix -i` opens a prompt with Tab completion. Leave
+  something out, and it asks: `node set-volume` lets you pick a node from a list
+  and then type the volume. `wiremix -i node set-volume` does that for one
+  command.
+- **Non-interactive:** `wiremix node set-volume 42 50` runs and exits, and never
+  asks. `--no-interactive` also keeps the TUI from starting when there is no
+  command.
+
+## Machine-readable CLI
+
+In addition to the TUI, wiremix exposes a noun-verb CLI for scripts and AI
+agents. Output mode is auto-detected (TTY → tables; piped, `--json`, or
+`AI_AGENT`/`AGENT`/`CI` set → JSON), or forced with `--format
+json|jsonl|yaml|csv|explore` (`explore` is the TUI). stdout carries data only;
+diagnostics and structured errors go to stderr; timestamps are ISO 8601 UTC.
+
+```sh
+wiremix node list --json            # all playback/recording/device nodes
+wiremix node get <id> --json        # one node, with volumes and mute
+wiremix node list --kind playback --name firefox   # one tab, filtered
+wiremix node set-volume <id> 50     # set volume to 50%
+wiremix node set-volume <id> --relative -5   # 5% quieter
+wiremix node set-volume --name @DEFAULT_SINK@ 50   # target by name
+wiremix node balance <id> -0.3      # shift balance to the left
+wiremix node mute <id> --toggle
+wiremix node set-target <id> default   # route a stream; `node get` lists targets
+wiremix node watch --format jsonl   # one line per change, until Ctrl+C
+wiremix node meter <id> --duration 2 --json   # peak levels
+wiremix device list --json
+wiremix server info --json          # default sink/source, counts, remote
+wiremix node list --format csv      # also: yaml, jsonl
+wiremix schema                      # JSON Schema of the whole CLI
+wiremix schema --format openai      # tool definitions: anthropic, openai, gemini, mcp
+wiremix describe                    # capability manifest
+```
+
+Every write command accepts `--dry-run`; every command accepts the standard
+global flags (`--fields`, `--color`, `--quiet`, `--yes`, …). See the manual
+(`doc/wiremix.texi`) and `wiremix schema` for the full contract.
+
+## Desktop GUI
+
+`wiremix-gui` is an optional desktop frontend built on
+[Slint](https://slint.dev) (software renderer + winit backend, no GPU
+required). It drives the same `wirehose`/`View` core as the TUI and CLI, so it
+is a true third frontend rather than a separate program: a tabbed mixer
+(Playback / Recording / Output / Input / Configuration) with per-node volume
+sliders, mute, default-device selection, routing/target dropdowns, device
+profile selection, and live VU peak meters, with the same Steelbore palettes as the TUI.
+
+It is **not** built by default — the default `wiremix` binary pulls in neither
+Slint nor a graphics stack. Enable it with the `gui` cargo feature:
+
+```sh
+cargo build  --release --features gui --bin wiremix-gui
+cargo run    --features gui --bin wiremix-gui
+```
+
+Built this way, it needs the fontconfig, xkbcommon and X11 or Wayland libraries
+where the system can find them. The Nix package takes care of that.
+
+The `gui` feature has the same minimum as the TUI and CLI: **Rust ≥ 1.88**.
+
+## Project Posture
+
+wiremix is a **personal hobby project** under the Spacecraft Software umbrella
+(Standard §5.1) — developed at hobby pace, provided **AS IS** with no warranty
+and no liability, and **not** declared general-use. Contributions are welcome
+but accepted at the maintainer's sole discretion; forking under
+GPL-3.0-or-later is encouraged. See [`NOTICE.md`](./NOTICE.md) and
+[`CONTRIBUTING.md`](./CONTRIBUTING.md).
+
+Only the latest release gets fixes, as time allows. Report security problems as
+described in [`SECURITY.md`](./SECURITY.md).
+
+**Assurance category: C (standard).** When wiremix fails, the effect can be seen
+and heard, touches only the audio setup, and is undone by setting it again.
+
+### Needs
+
+- **WMX-NEED-001:** A person at a Linux computer can see and change volumes,
+  routing, default devices and device profiles from a terminal.
+- **WMX-NEED-002:** Scripts and AI agents can do the same without a person, and
+  can tell success from failure.
+- **WMX-NEED-003:** People who use a screen reader, high contrast or only the
+  keyboard can do the same.
+- **WMX-NEED-004:** wiremix changes nothing that it was not asked to change, and
+  sends nothing over the network.
+
+The requirements that follow from these are in [`AGENTS.md`](./AGENTS.md).
+
+### Compliance
+
+Conforms to The Steelbore Standard v2.26 — Category C, tailored (see the table).
+
+| Clause | Status | Reason | Date |
+| ------ | ------ | ------ | ---- |
+| §5.5 Packages | tailored | The packages install the TUI and CLI. Only the Nix flake packages the desktop app. | 2026-12-30 |
+| §10 Key bindings | tailored | The TUI's keys can be changed. The desktop app uses only the usual keys for its controls, and they are fixed. | 2026-12-30 |
+| §12 Fonts | tailored | The desktop app uses the system's font, and a terminal chooses its own. | 2026-12-30 |
+| §13 Component system | tailored | The desktop app draws its own few controls, because the ones that come with Slint bring their own colors. | 2026-12-30 |
+| §19.2 Declaration | tailored | The category is declared here and in `AGENTS.md`, but not yet in the umbrella's `PROJECTS.md`. | 2026-12-30 |
+| §22 Budgets | tailored | None are set. Nobody has reported wiremix as slow or large. | 2026-12-30 |
+| §23.2 Interface control document | tailored | The manual describes the commands and `wiremix schema` prints their schema. There is no separate document with versions. | 2026-12-30 |
+| §24.3, §25.3 SBOM and release manifest | tailored | GitHub Actions is off, so the maintainer's computer makes the SBOM and runs the checks. The release notes serve as the manifest. | 2026-12-30 |
+
+## Maintainer
+
+Maintained by Mohamed Hammad &lt;Mohamed.Hammad@SpacecraftSoftware.org&gt;
+Copyright (C) 2026 Mohamed Hammad & Spacecraft Software — License: GPL-3.0-or-later
+<https://Wiremix.SpacecraftSoftware.org/>
+
+Forked from upstream [wiremix](https://github.com/tsowell/wiremix) by Thomas
+Sowell; see [`CREDITS.md`](./CREDITS.md).

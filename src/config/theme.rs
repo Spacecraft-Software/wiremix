@@ -1,8 +1,14 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Sowell <tom@ldtlb.com>
+// SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use std::collections::HashMap;
 
+use anyhow::Context;
 use ratatui::style::{Color, Modifier, Style};
 use serde::{de::Error, Deserialize};
 
+use crate::config::palette::{self, Palette};
 use crate::config::Theme;
 
 // This is what actually gets parsed from the config.
@@ -10,6 +16,7 @@ use crate::config::Theme;
 #[serde(deny_unknown_fields)]
 pub struct ThemeOverlay {
     inherit: Option<String>,
+    base: Option<StyleDef>,
     default_device: Option<StyleDef>,
     default_stream: Option<StyleDef>,
     selector: Option<StyleDef>,
@@ -71,13 +78,9 @@ impl TryFrom<ThemeOverlay> for Theme {
     type Error = anyhow::Error;
 
     fn try_from(overlay: ThemeOverlay) -> Result<Self, Self::Error> {
-        let mut theme: Self = match overlay.inherit.as_deref() {
-            Some("default") => Theme::default(),
-            Some("nocolor") => Theme::nocolor(),
-            Some("plain") => Theme::plain(),
-            Some(inherit) => {
-                anyhow::bail!("'{}' is not a built-in theme", inherit)
-            }
+        let mut theme = match overlay.inherit.as_deref() {
+            Some(name) => Theme::builtin(name)
+                .with_context(|| format!("'{name}' is not a built-in theme"))?,
             None => Theme::default(),
         };
 
@@ -89,6 +92,7 @@ impl TryFrom<ThemeOverlay> for Theme {
             };
         }
 
+        set!(base);
         set!(default_device);
         set!(default_stream);
         set!(selector);
@@ -121,9 +125,56 @@ impl TryFrom<ThemeOverlay> for Theme {
     }
 }
 
+impl From<&Palette> for Theme {
+    fn from(palette: &Palette) -> Self {
+        if let Some(info) = palette.info {
+            return Theme::classic(palette, info);
+        }
+        let base = Style::default()
+            .fg(palette.foreground)
+            .bg(palette.background);
+        // In some palettes the accent and focus colors lack the contrast for
+        // text, so they are only used for symbols.
+        let accent = base.fg(palette.accent);
+        let structure = base.fg(palette.structure);
+        let border = base.fg(palette.border);
+        Self {
+            base,
+            default_device: base,
+            default_stream: base,
+            selector: base.fg(palette.focus),
+            tab: base,
+            tab_selected: base.add_modifier(Modifier::BOLD),
+            tab_marker: accent.add_modifier(Modifier::BOLD),
+            list_more: structure,
+            node_title: base,
+            node_target: structure,
+            volume: base,
+            volume_empty: structure,
+            volume_filled: accent,
+            meter_inactive: structure,
+            meter_active: base.fg(palette.success),
+            meter_overload: base.fg(palette.error),
+            meter_center_inactive: structure,
+            meter_center_active: base.fg(palette.success),
+            config_device: base,
+            config_profile: structure,
+            dropdown_icon: structure,
+            dropdown_border: border,
+            dropdown_item: base,
+            dropdown_selected: base.add_modifier(Modifier::REVERSED),
+            dropdown_more: structure,
+            help_border: border,
+            help_item: base,
+            help_more: structure,
+        }
+    }
+}
+
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            base: Style::default(),
             default_device: Style::default(),
             default_stream: Style::default(),
             selector: Style::default().fg(Color::LightCyan),
@@ -158,6 +209,7 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// The built-in themes that are not part of the palette family.
     pub fn defaults() -> HashMap<String, Theme> {
         HashMap::from([
             (String::from("default"), Theme::default()),
@@ -166,8 +218,80 @@ impl Theme {
         ])
     }
 
+    /// A built-in theme by name.
+    pub fn builtin(name: &str) -> Option<Theme> {
+        match name {
+            "default" => Some(Theme::default()),
+            "nocolor" => Some(Theme::nocolor()),
+            "plain" => Some(Theme::plain()),
+            palette::MONO => Some(Theme::mono()),
+            slug => Palette::find(slug).map(|palette| Theme::from(&palette)),
+        }
+    }
+
+    /// Lit and unlit symbols look alike, so without color the difference has
+    /// to come from attributes.
+    fn mono() -> Self {
+        let palette = Palette::mono();
+        let nocolor = Theme::nocolor();
+        Self {
+            tab_marker: nocolor.tab_marker.fg(palette.accent),
+            node_target: nocolor.node_target.fg(palette.structure),
+            volume_filled: nocolor.volume_filled.fg(palette.accent),
+            meter_active: nocolor.meter_active.fg(palette.success),
+            meter_overload: nocolor
+                .meter_overload
+                .fg(palette.error)
+                .add_modifier(Modifier::REVERSED),
+            meter_center_active: nocolor
+                .meter_center_active
+                .fg(palette.success),
+            config_profile: nocolor.config_profile.fg(palette.structure),
+            ..nocolor
+        }
+    }
+
+    /// Steelbore Classic, whose six roles do not map onto the newer ones.
+    fn classic(palette: &Palette, info: Color) -> Self {
+        let base = Style::default()
+            .fg(palette.foreground)
+            .bg(palette.background);
+        let accent = base.fg(palette.accent);
+        Self {
+            base,
+            default_device: base,
+            default_stream: base,
+            selector: accent,
+            tab: base,
+            tab_selected: accent.add_modifier(Modifier::BOLD),
+            tab_marker: accent,
+            list_more: accent,
+            node_title: base,
+            node_target: base.fg(info),
+            volume: base,
+            volume_empty: accent,
+            volume_filled: base,
+            meter_inactive: accent,
+            meter_active: base.fg(palette.success),
+            meter_overload: base.fg(palette.error),
+            meter_center_inactive: accent,
+            meter_center_active: base.fg(palette.success),
+            config_device: base,
+            config_profile: base.fg(info),
+            dropdown_icon: accent,
+            dropdown_border: accent,
+            dropdown_item: base,
+            dropdown_selected: accent.add_modifier(Modifier::REVERSED),
+            dropdown_more: accent,
+            help_border: accent,
+            help_item: base,
+            help_more: accent,
+        }
+    }
+
     fn nocolor() -> Self {
         Self {
+            base: Style::default(),
             default_device: Style::default(),
             default_stream: Style::default(),
             selector: Style::default().add_modifier(Modifier::BOLD),
@@ -201,6 +325,7 @@ impl Theme {
 
     fn plain() -> Self {
         Self {
+            base: Style::default(),
             default_device: Style::default(),
             default_stream: Style::default(),
             selector: Style::default(),
@@ -248,14 +373,8 @@ impl Theme {
                     .map(move |theme| (key, theme))
             })
             .collect::<Result<HashMap<String, Theme>, D::Error>>()?;
-        if !merged.contains_key("default") {
-            merged.insert(String::from("default"), Theme::default());
-        }
-        if !merged.contains_key("nocolor") {
-            merged.insert(String::from("nocolor"), Theme::nocolor());
-        }
-        if !merged.contains_key("plain") {
-            merged.insert(String::from("plain"), Theme::plain());
+        for (name, theme) in Theme::defaults() {
+            merged.entry(name).or_insert(theme);
         }
         Ok(merged)
     }
@@ -295,7 +414,9 @@ mod tests {
 
     #[test]
     fn inherit() {
-        for (builtin_key, builtin) in Theme::defaults().iter() {
+        let names = palette::slugs().chain(["default", "nocolor", "plain"]);
+        for builtin_key in names {
+            let builtin = Theme::builtin(builtin_key).unwrap();
             let config = format!(
                 r#"
             inherit = "{builtin_key}"
@@ -308,5 +429,76 @@ mod tests {
             assert_eq!(theme.tab_selected, Style::default());
             assert_eq!(theme.selector, builtin.selector);
         }
+    }
+
+    /// WCAG contrast ratio of two colors.
+    fn contrast(a: Color, b: Color) -> f64 {
+        let luminance = |color| {
+            let Color::Rgb(r, g, b) = color else {
+                panic!("{color} is not an RGB color")
+            };
+            let [r, g, b] = [r, g, b].map(|channel| {
+                let c = f64::from(channel) / 255.0;
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn palette_themes_are_readable() {
+        // Verifies: WMX-SRS-019
+        for slug in palette::slugs().filter(|slug| *slug != palette::MONO) {
+            let theme = Theme::builtin(slug).unwrap();
+            let check = |style: Style, minimum: f64| {
+                let ratio = contrast(style.fg.unwrap(), style.bg.unwrap());
+                assert!(ratio >= minimum, "{slug}: {style:?} is {ratio:.2}");
+            };
+            for text in [
+                theme.base,
+                theme.tab,
+                theme.tab_selected,
+                theme.node_title,
+                theme.node_target,
+                theme.volume,
+                theme.config_profile,
+                theme.dropdown_item,
+                theme.dropdown_selected,
+                theme.help_item,
+            ] {
+                check(text, 4.5);
+            }
+            for symbol in [
+                theme.selector,
+                theme.tab_marker,
+                theme.volume_empty,
+                theme.volume_filled,
+                theme.meter_inactive,
+                theme.meter_active,
+                theme.meter_overload,
+                theme.dropdown_border,
+                theme.help_border,
+            ] {
+                check(symbol, 3.0);
+            }
+        }
+    }
+
+    #[test]
+    fn mono_meters_differ_without_color() {
+        let theme = Theme::builtin(palette::MONO).unwrap();
+        let attributes = [
+            theme.meter_inactive.add_modifier,
+            theme.meter_active.add_modifier,
+            theme.meter_overload.add_modifier,
+        ];
+        assert_ne!(attributes[0], attributes[1]);
+        assert_ne!(attributes[1], attributes[2]);
     }
 }

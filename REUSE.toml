@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# REUSE (https://reuse.software) annotations for files that cannot carry an
+# inline SPDX header (generated lockfiles, prose documents, and the root GPL
+# license pointer). Source files and manifests carry inline two-tag headers.
+
+version = 1
+
+# Upstream files that arrive without headers.
+[[annotations]]
+path = ["rust-toolchain.toml", ".github/dependabot.yml"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Thomas Sowell <tom@ldtlb.com>"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Generated lockfiles — no inline header possible.
+[[annotations]]
+path = ["Cargo.lock", "flake.lock"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Prose documents (README, changelog, posture files, agent/context files).
+# Documents default to CC-BY-SA-4.0 per The Steelbore Standard §4.1.1.
+[[annotations]]
+path = "**/*.md"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# The license text. LICENSES/GPL-3.0-or-later.txt is a link to it.
+[[annotations]]
+path = "LICENSE"
+precedence = "override"
+SPDX-FileCopyrightText = "2007 Free Software Foundation, Inc. <https://fsf.org/>"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Patched copy of a dependency; see [patch.crates-io] in Cargo.toml.
+[[annotations]]
+path = "vendor/accesskit_unix/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2022 The AccessKit Authors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

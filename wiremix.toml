@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-2026 Thomas Sowell <tom@ldtlb.com>
+# SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # This file documents wiremix's configuration file. It is also itself a wiremix
 # configuration file in which wiremix's default configuration is specified.
 # 
@@ -21,13 +25,45 @@ mouse = true
 # "off" - no meters
 # "mono" - mono meters
 # "auto" - left/right meters for stereo streams, otherwise mono
-peaks = "auto"
+#
+# The default is "auto", or "off" in accessible mode.
+#peaks = "auto"
 
 # Character set to use (see Character Sets section)
 char_set = "default"
 
 # Theme to use (see Themes section)
-theme = "default"
+#
+# If this is not set, the first of these that names a theme decides:
+#
+#   1. $XDG_CONFIG_HOME/steelbore/theme.toml
+#   2. the SPACECRAFT_THEME environment variable
+#   3. /etc/steelbore/theme.toml
+#   4. the desktop's light or dark preference (desktop app only)
+#   5. "steelbore"
+#
+# The first and third are the system theme declaration that all Spacecraft
+# Software programs share. NO_COLOR, accessible mode and the declaration's "cvd"
+# and "high-contrast" settings then pick a variant of that theme, unless a
+# variant is named here.
+#
+# Built-in themes:
+#   steelbore, steelbore-blue, steelbore-magnetar, steelbore-biolume,
+#   steelbore-navywhite (light), tokyonight, steelbore-hanzosteel,
+#   steelbore-blackpinkpanther, steelbore-green, steelbore-greenalt,
+#   steelbore-umbra-cvd
+#              the Steelbore palettes. Add "-high-contrast" for more contrast.
+#              `wiremix describe` also lists their light versions and the
+#              versions for color-vision deficiency.
+#   steelbore-classic
+#              the amber and blue look of earlier versions
+#   steelbore-mono
+#              the terminal's own 16 colors
+#   default    the look of upstream wiremix
+#   nocolor    attributes such as bold, but no color
+#   plain      no color and no attributes
+#
+#theme = "steelbore"
 
 # Initial tab
 tab = "playback"
@@ -121,10 +157,32 @@ keybindings = [
  { key = { Char = "0" }, action = { SetAbsoluteVolume = 1.00 } },
  # Open the help menu
  { key = { Char = "?" }, action = "Help" },
+ # Enter incremental search/filter mode (type to filter, Esc clears)
+ { key = { Char = "/" }, action = "Search" },
+ # Shift stereo balance left/right
+ { key = { Char = "," }, action = { SetRelativeBalance = -0.05 } },
+ { key = { Char = "." }, action = { SetRelativeBalance = 0.05 } },
  # There are two actions which don't have default bindings:
  # 1. "Nothing": Do nothing - can effectively delete a default keybinding
  # 2. { SelectTab = N }: Open the Nth tab
 ]
+
+
+# Accessibility
+#
+# Accessible mode replaces the full-screen interface with one that writes what
+# changed line by line, for use with a screen reader. It has the same tabs,
+# actions and keybindings. Commands print lists instead of tables, and
+# high-contrast colors are used.
+#
+# The first of these that is set decides:
+#
+#   1. --accessible or --no-accessible
+#   2. the SPACECRAFT_A11Y environment variable (1 or 0)
+#   3. "enabled" below
+#   4. TERM=dumb, or GTK_MODULES with both "gail" and "atk", turns it on
+[accessibility]
+#enabled = true
 
 
 # Names
@@ -300,8 +358,16 @@ matches = [ { "node.name" = "ncpamixer" } ]
 # The "inherit" option is optional. If not present, the new theme will inherit
 # from the "default" theme.
 #
+# To adjust a Steelbore palette, inherit from it:
+#
+# [themes.my_steelbore]
+# inherit = "steelbore"
+# selector = { fg = "#D9DEE5", bg = "#000027" }
+#
 # The following is the default theme with each themeable property described.
 [themes.default]
+# The background of the whole screen, under everything else
+base = { }
 # The symbol marking the default device on the Input/Output Devices tabs
 default_device = { }
 # The symbol marking the default endpoint on the Playback/Recording tabs
@@ -433,6 +499,7 @@ help_border = "Rounded"
 # The other built-in themes and character sets are defined for reference here.
 
 [themes.nocolor]
+base = { }
 default_device = { }
 default_stream = { }
 selector = { add_modifier = "BOLD" }
@@ -462,6 +529,7 @@ help_item = { }
 help_more = { }
 
 [themes.plain]
+base = { }
 default_device = { }
 default_stream = { }
 selector = { }

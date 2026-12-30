@@ -1,5 +1,10 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Sowell <tom@ldtlb.com>
+// SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Mixer configuration.
 
+pub mod accessibility;
 mod char_set;
 mod filter;
 mod help;
@@ -8,12 +13,13 @@ mod matching;
 mod name_override;
 mod name_template;
 mod names;
+pub mod palette;
 pub mod property_key;
+pub mod system_theme;
 mod theme;
 
 use std::collections::HashMap;
 use std::convert::TryFrom;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,7 +30,10 @@ use serde::Deserialize;
 use toml;
 
 use crate::app::Action;
+use crate::cli::output;
+use crate::config::accessibility::Accessibility;
 pub use crate::config::matching::MatchCondition;
+use crate::config::system_theme::{Choice, Signals};
 use crate::opt::Opt;
 
 #[derive(Debug)]
@@ -36,6 +45,9 @@ pub struct Config {
     pub peaks: Peaks,
     pub char_set: CharSet,
     pub theme: Theme,
+    /// How `theme` was chosen.
+    pub theme_choice: system_theme::Choice,
+    pub accessibility: Accessibility,
     pub max_volume_percent: f32,
     pub enforce_max_volume: bool,
     pub keybindings: HashMap<KeyEvent, Action>,
@@ -58,12 +70,18 @@ struct ConfigFile {
     fps: Option<f32>,
     #[serde(default = "default_mouse")]
     mouse: bool,
-    #[serde(default = "default_peaks")]
     peaks: Option<Peaks>,
     #[serde(default = "default_char_set_name")]
     char_set: String,
-    #[serde(default = "default_theme_name")]
-    theme: String,
+    theme: Option<String>,
+    /// Not part of the file: declarations from outside wiremix.
+    #[serde(skip)]
+    theme_signals: Signals,
+    #[serde(default)]
+    accessibility: accessibility::Settings,
+    /// Not part of the file: the flag from the command line.
+    #[serde(skip)]
+    accessible: Option<bool>,
     #[serde(default = "default_max_volume_percent")]
     max_volume_percent: Option<f32>,
     #[serde(default = "default_enforce_max_volume")]
@@ -174,6 +192,8 @@ pub struct CharSet {
 #[derive(Deserialize, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Theme {
+    /// The canvas under everything else.
+    pub base: Style,
     pub default_device: Style,
     pub default_stream: Style,
     pub selector: Style,
@@ -232,10 +252,6 @@ fn default_mouse() -> bool {
     true
 }
 
-fn default_peaks() -> Option<Peaks> {
-    Some(Peaks::default())
-}
-
 fn default_tab() -> Option<TabKind> {
     Some(TabKind::default())
 }
@@ -254,10 +270,6 @@ fn default_char_set_name() -> String {
     String::from("default")
 }
 
-fn default_theme_name() -> String {
-    String::from("default")
-}
-
 fn default_max_volume_percent() -> Option<f32> {
     Some(150.0)
 }
@@ -273,6 +285,8 @@ fn default_lazy_capture() -> bool {
 impl ConfigFile {
     /// Override configuration with command-line arguments.
     pub fn apply_opt(&mut self, opt: &Opt) {
+        self.accessible = opt.global.accessible();
+
         if let Some(remote) = &opt.remote {
             self.remote = Some(remote.clone());
         }
@@ -298,7 +312,7 @@ impl ConfigFile {
         }
 
         if let Some(theme) = &opt.theme {
-            self.theme = theme.clone();
+            self.theme = Some(theme.clone());
         }
 
         if let Some(tab) = &opt.tab {
@@ -341,9 +355,29 @@ impl TryFrom<ConfigFile> for Config {
             anyhow::bail!("char_set '{}' does not exist", config_file.char_set);
         };
 
-        let Some(theme) = config_file.themes.remove(&config_file.theme) else {
-            anyhow::bail!("theme '{}' does not exist", config_file.theme);
-        };
+        let accessibility = Accessibility::detect(
+            config_file.accessible,
+            config_file.accessibility.enabled,
+        );
+        config_file.theme_signals.accessible = accessibility.enabled;
+        // Meters are animation, so accessible mode needs them asked for.
+        let peaks = config_file.peaks.unwrap_or(match accessibility.enabled {
+            true => Peaks::Off,
+            false => Peaks::default(),
+        });
+
+        let themes = &mut config_file.themes;
+        let theme_choice = Choice::resolve(
+            config_file.theme_signals,
+            config_file.theme.as_deref(),
+            |name| themes.contains_key(name),
+        );
+        let theme = themes
+            .remove(&theme_choice.name)
+            .or_else(|| Theme::builtin(&theme_choice.name))
+            .with_context(|| {
+                format!("theme '{}' does not exist", theme_choice.name)
+            })?;
 
         let filters = config_file
             .filters
@@ -380,13 +414,15 @@ impl TryFrom<ConfigFile> for Config {
             remote: config_file.remote,
             fps: config_file.fps.filter(|&fps| fps != 0.0),
             mouse: config_file.mouse,
-            peaks: config_file.peaks.unwrap_or_default(),
+            peaks,
             max_volume_percent: config_file
                 .max_volume_percent
                 .unwrap_or_default(),
             enforce_max_volume: config_file.enforce_max_volume,
             char_set,
             theme,
+            theme_choice,
+            accessibility,
             keybindings: config_file.keybindings,
             help,
             names: config_file.names,
@@ -401,15 +437,7 @@ impl TryFrom<ConfigFile> for Config {
 impl Config {
     /// Returns the configuration file path.
     pub fn default_path() -> Option<PathBuf> {
-        if let Ok(xdg_config) = env::var("XDG_CONFIG_HOME") {
-            return Some(Path::new(&xdg_config).join("wiremix/wiremix.toml"));
-        }
-
-        if let Ok(home) = env::var("HOME") {
-            return Some(Path::new(&home).join(".config/wiremix/wiremix.toml"));
-        }
-
-        None
+        Some(system_theme::config_home()?.join("wiremix/wiremix.toml"))
     }
 
     /// Parse configuration from the file at the supplied path.
@@ -433,6 +461,8 @@ impl Config {
             }
             _ => toml::from_str("")?,
         };
+        let no_color = output::color_setting(&opt.global) == Some(false);
+        config_file.theme_signals = Signals::detect(no_color);
         // Override with command-line options
         config_file.apply_opt(opt);
         let config_file = config_file;
@@ -465,7 +495,8 @@ pub mod strict {
         mouse: bool,
         peaks: Option<Peaks>,
         char_set: String,
-        theme: String,
+        theme: Option<String>,
+        accessibility: accessibility::Settings,
         max_volume_percent: Option<f32>,
         enforce_max_volume: bool,
         #[serde(deserialize_with = "keybindings")]
@@ -490,6 +521,9 @@ pub mod strict {
                 peaks: strict.peaks,
                 char_set: strict.char_set,
                 theme: strict.theme,
+                theme_signals: Signals::default(),
+                accessibility: strict.accessibility,
+                accessible: None,
                 max_volume_percent: strict.max_volume_percent,
                 enforce_max_volume: strict.enforce_max_volume,
                 keybindings: strict.keybindings,
@@ -560,6 +594,7 @@ mod tests {
 
     #[test]
     fn unknown_field_config_file() {
+        // Verifies: WMX-SRS-013
         let config = r#"
         unknown = "unknown"
         "#;
@@ -666,6 +701,16 @@ mod tests {
         config_file.apply_opt(&opt);
         let config = Config::try_from(config_file).unwrap();
         assert_eq!(config.fps, Some(30.0));
+    }
+
+    #[test]
+    fn accessible_mode_turns_meters_off_unless_asked_for() {
+        let on = "[accessibility]\nenabled = true";
+        let config = Config::from_toml_str(on);
+        assert_eq!(config.peaks, Peaks::Off);
+        assert_eq!(config.theme_choice.name, "steelbore-high-contrast");
+        let config = Config::from_toml_str(&format!("peaks = 'mono'\n{on}"));
+        assert_eq!(config.peaks, Peaks::Mono);
     }
 
     #[test]

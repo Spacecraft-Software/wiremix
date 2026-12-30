@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# cargo-deny policy (Steelbore Standard §4.2 and §24.2). It covers every
+# feature, so the desktop app is included. Run it with `cargo deny check`.
+
+[graph]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[licenses]
+# All of these can be combined with GPL-3.0-or-later. Add one only when a
+# dependency needs it. Slint is GPL-3.0-only, so the desktop app as a whole is
+# distributed under version 3.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "GPL-3.0-only",
+  "GPL-3.0-or-later",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[advisories]
+yanked = "deny"
+# None of these is a vulnerability: the crates are no longer maintained. Remove
+# an entry when the dependency that needs it moves on.
+ignore = [
+  { id = "RUSTSEC-2024-0436", reason = "paste: build-time macro, used by pulp and our tests" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser: desktop app only, through Slint" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz: desktop app only, through Slint" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: desktop app only; version 5 still gets fixes" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: desktop app only, through zbus" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: desktop app only, through zbus" },
+  { id = "RUSTSEC-2026-0441", reason = "pin-utils: build time only, through Slint" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono: desktop app only, through Slint" },
+]
+
+[bans]
+multiple-versions = "allow"
+# Steelbore Standard §14.
+deny = [{ name = "time", version = "<0.2" }]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

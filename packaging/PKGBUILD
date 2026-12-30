@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Maintainer: Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
+#
+# Arch Linux package for wiremix (Steelbore Standard §5.5). Build it from this
+# directory with `makepkg`. scripts/release-archive.sh writes the checksum.
+
+pkgname=wiremix
+pkgver=0.12.0
+pkgrel=1
+pkgdesc='Mixer for PipeWire with a TUI and a command-line interface'
+arch=('x86_64' 'aarch64')
+url='https://Wiremix.SpacecraftSoftware.org/'
+license=('GPL-3.0-or-later')
+# Not only libpipewire: programs need the client.conf in pipewire.
+depends=('glibc' 'libgcc' 'pipewire')
+makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
+# With link-time optimization on, the linker cannot read the C code in libspa.
+options=('!lto')
+install=wiremix.install
+source=("https://github.com/UnbreakableMJ/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('a8789f499f9dc3ee63d010517bcfd971a01abf49c621d7977ce143424b4e8dd1')
+
+prepare() {
+	cd "$pkgname-$pkgver"
+	cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+}
+
+build() {
+	cd "$pkgname-$pkgver"
+	export CARGO_TARGET_DIR=target
+	cargo build --frozen --release
+	make info
+}
+
+check() {
+	cd "$pkgname-$pkgver"
+	export CARGO_TARGET_DIR=target
+	# Not --release: the tests need overflow checks.
+	CARGO_PROFILE_DEV_DEBUG=0 cargo test --frozen
+}
+
+package() {
+	cd "$pkgname-$pkgver"
+	install -Dm755 target/release/wiremix -t "$pkgdir/usr/bin"
+	ln -s wiremix "$pkgdir/usr/bin/audio-mixer"
+	install -Dm644 doc/wiremix.info -t "$pkgdir/usr/share/info"
+	install -Dm644 wiremix.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 README.md wiremix.toml -t "$pkgdir/usr/share/doc/wiremix"
+}
