@@ -49,7 +49,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       fetchurl {
         url = "https://github.com/UnbreakableMJ/wiremix/releases/download/v${finalAttrs.version}/wiremix-${finalAttrs.version}.tar.gz";
         # Written by scripts/release-archive.sh.
-        hash = "sha256-QPqf6JHqY3JAeCiQCECjQnwdM/OMtNd9hutiO5T7vD8=";
+        hash = "sha256-qHifSZ+dw+5j0BBRe8/ZcaAav0nGIdeXfOFDQktOjdE=";
       };
 
   cargoLock.lockFile = ../Cargo.lock;
