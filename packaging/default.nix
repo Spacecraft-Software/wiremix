@@ -65,6 +65,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   # Tests need overflow checks (Steelbore Standard §3.2.2).
   checkType = "debug";
+  # Nobody debugs the test build, and this saves over a gigabyte.
+  env.CARGO_PROFILE_DEV_DEBUG = "0";
 
   postBuild = ''
     make info
