@@ -101,6 +101,17 @@ impl Keybinding {
         for &index in SPECIAL_CHAR_INDICES {
             let byte = termios.control_chars[index as usize];
 
+            // With the kitty keyboard protocol, these are reported as typed.
+            if let 28..=31 = byte {
+                bindings.insert(
+                    KeyEvent::new(
+                        KeyCode::Char((byte + 64) as char),
+                        KeyModifiers::CONTROL,
+                    ),
+                    Action::Exit,
+                );
+            }
+
             let key_event = match byte {
                 // Handle control characters that are represented by crossterm
                 // as non-Char KeyCodes

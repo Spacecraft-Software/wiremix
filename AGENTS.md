@@ -19,8 +19,9 @@ ever gains a network connection, a privileged operation or stored secrets.
 
 ## Build / test / lint (run inside `nix develop`)
 
-**Every check with one command:** `nix develop -c sh scripts/check.sh`. GitHub
-Actions is off on the fork, so run it before you commit.
+**Every check with one command:** `nix develop -c sh scripts/check.sh`. Run it
+before you commit. GitHub Actions runs the same checks on pull requests, on
+`main` and once a day; merge only when they pass.
 
 The build needs PipeWire dev libraries + `pkg-config` + a bindgen-capable
 toolchain. `nix develop` provides them; outside it the build fails at
@@ -38,8 +39,8 @@ nix develop -c cargo build --locked --features gui --bin wiremix-gui
 ```
 
 A single test: `cargo test <name>` (tests are inline `#[cfg(test)] mod tests`,
-plus `tests/cli.rs`). The TUI cannot be tested headless — `App` is tested against a
-mock `CommandSender` (`src/lib.rs` `mod mock`).
+plus `tests/cli.rs` and `tests/terminal.rs`). `App` is tested against a mock
+`CommandSender` (`src/lib.rs` `mod mock`), without a terminal.
 
 ## Invariants — do not break these
 
@@ -74,6 +75,13 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
   `src/cli/interactive.rs` fills in a `Command` and hands it to the one-shot
   code, so it needs no features of its own. A new required argument goes into
   `missing` in `src/cli/mod.rs`, not into clap, or the prompt cannot ask for it.
+- **Only `src/terminal.rs` changes terminal modes.** It restores them on exit,
+  panic and signals, so a new mode goes into its `Modes`. Do not use
+  `ratatui::init()`, and do not call `Terminal::clear()` or anything else that
+  waits for a reply: some terminals never answer. A late reply is read as keys,
+  and digits set the volume, so only ask a terminal that has just answered.
+- **Look keys up with `Config::action()`,** not in `keybindings`: the kitty
+  keyboard protocol adds Num Lock and keypad flags to them.
 - **Never call `pipewire::deinit()`.** It works once per process, and the prompt
   opens a session per command.
 - **REUSE/SPDX on every file.** New files: `GPL-3.0-or-later` + Mohamed Hammad
@@ -88,6 +96,8 @@ mock `CommandSender` (`src/lib.rs` `mod mock`).
 - `src/app.rs` + widgets — the TUI.
 - `src/gui/` + `ui/main.slint` — optional Slint desktop GUI (`gui` feature);
   `build.rs` compiles the `.slint` only when that feature is on.
+- `src/terminal.rs` — terminal modes, protocol detection and cleanup;
+  `tests/terminal.rs` runs the program in a simulated terminal.
 - `src/config/` — TOML config, themes, char-sets, keybinds. `palettes.toml` is
   generated from the `steelbore-color-palette` skill: never type a color in by
   hand. `palette.rs` looks palettes up; `system_theme.rs` picks one (§11.6).
@@ -122,9 +132,9 @@ the two in step. `deny.toml` holds the license and advisory rules. An advisory m
 be ignored there only with a reason, and never if it is a vulnerability.
 
 Tests are inline `#[cfg(test)] mod tests` blocks (see `src/app.rs`); the CLI's
-are in `tests/cli.rs`. Nothing that needs PipeWire can be tested headless — `App` is tested
-against a mock `CommandSender` (`src/lib.rs` `mod mock`) fed synthetic
-`StateEvent`s.
+are in `tests/cli.rs`, and those of the terminal setup in `tests/terminal.rs`.
+Nothing that needs PipeWire can be tested headless — `App` is tested against a mock
+`CommandSender` (`src/lib.rs` `mod mock`) fed synthetic `StateEvent`s.
 
 ### Debugging the PipeWire layer
 
@@ -311,6 +321,10 @@ PipeWire server.
 | WMX-SRS-019 | The Steelbore themes shall give text a contrast of at least 4.5:1. | Text has to be readable. | NEED-003 | M | T | verified |
 | WMX-SRS-020 | The test build shall have overflow checks on. | Tests miss wrapped arithmetic otherwise. | Standard §3.2.2 | M | T | verified |
 | WMX-SRS-021 | wiremix shall not open a network connection. | Privacy. | NEED-004 | M | I | implemented |
+| WMX-SRS-022 | When wiremix ends for any reason except `SIGKILL`, it shall leave the terminal as it was. | The shell is unusable otherwise. | NEED-001 | M | T | verified |
+| WMX-SRS-023 | When output is not to a terminal, an agent or CI variable is set, or `TERM` is `dumb`, empty or unset, wiremix shall not send terminal requests or change terminal modes, except raw mode for accessible mode. | They would end up in someone's data. | TUI Protocols §2.1 | M | T | verified |
+| WMX-SRS-024 | The TUI shall use a terminal protocol only if the terminal reports it or the user turns it on. | Other terminals misread it. | TUI Protocols §2 | M | T | verified |
+| WMX-SRS-025 | When an object vanishes while a command starts, the CLI shall carry on. | Audio programs come and go. | NEED-002 | M | T | verified |
 
 ## Releases
 

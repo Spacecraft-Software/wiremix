@@ -205,6 +205,8 @@ pub struct App<'a> {
     /// Areas populated during rendering which define actions corresponding to
     /// mouse activity
     mouse_areas: Vec<MouseArea>,
+    /// Whether the mouse is over something that reacts to a click.
+    hovering: bool,
     /// wirehose has received all initial information
     is_ready: bool,
     /// The current PipeWire state
@@ -270,6 +272,7 @@ impl<'a> App<'a> {
             tabs,
             current_tab_index: config.tab,
             mouse_areas: Vec::new(),
+            hovering: false,
             is_ready: false,
             state,
             state_dirty: false,
@@ -396,6 +399,28 @@ impl<'a> App<'a> {
         };
 
         frame.render_stateful_widget(widget, frame.area(), &mut widget_state);
+    }
+
+    /// Whether clicking at `position` does more than select an item or close
+    /// a menu, which work almost everywhere.
+    fn is_button(&self, position: Position) -> bool {
+        let click = MouseEventKind::Down(MouseButton::Left);
+        self.mouse_areas
+            .iter()
+            .rev()
+            .find(|(area, kinds, _)| {
+                area.contains(position) && kinds.contains(&click)
+            })
+            .is_some_and(|(_, _, actions)| {
+                actions.iter().any(|action| {
+                    !matches!(
+                        action,
+                        Action::SelectObject(_)
+                            | Action::CloseDropdown
+                            | Action::Nothing
+                    )
+                })
+            })
     }
 
     fn exit(&mut self, error_message: Option<String>) {
@@ -626,7 +651,7 @@ impl Handle for KeyEvent {
             }
         }
 
-        if let Some(&action) = app.config.keybindings.get(&self) {
+        if let Some(action) = app.config.action(&self) {
             return action.handle(app);
         }
 
@@ -750,6 +775,14 @@ impl Handle for MouseEvent {
                 app.drag_row = Some(self.row)
             }
             MouseEventKind::Up(MouseButton::Left) => app.drag_row = None,
+            MouseEventKind::Moved => {
+                let position = Position::new(self.column, self.row);
+                let hovering = app.is_button(position);
+                if hovering != app.hovering {
+                    app.hovering = hovering;
+                    crate::terminal::show_hand(hovering);
+                }
+            }
             _ => {}
         }
 

@@ -343,7 +343,7 @@ impl App<'_> {
             Event::Input(CrosstermEvent::Key(key))
                 if key.kind == KeyEventKind::Press && !self.search_active =>
             {
-                self.config.keybindings.get(key).copied()
+                self.config.action(key)
             }
             _ => None,
         };

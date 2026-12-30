@@ -33,6 +33,7 @@ use crate::config::accessibility::Accessibility;
 use crate::config::system_theme::Choice;
 use crate::config::Config;
 use crate::device_kind::DeviceKind;
+use crate::terminal::Protocols;
 use crate::view::{Node, Target, View, VolumeAdjustment};
 use crate::wirehose::{media_class, ObjectId};
 
@@ -534,6 +535,28 @@ pub fn report_accessibility(reporter: &Reporter, setting: &Accessibility) {
     reporter.info(
         "ACCESSIBILITY",
         &format!("accessible mode is {state}, from {}", setting.source),
+    );
+}
+
+/// Say which terminal protocols the TUI uses, and why.
+pub fn report_protocols(
+    reporter: &Reporter,
+    protocols: &Protocols,
+    warning: Option<&str>,
+) {
+    if let Some(warning) = warning {
+        reporter.warn(
+            "TERM_PROTOCOLS_IGNORED",
+            warning,
+            "wiremix --term-protocols=-all",
+        );
+    }
+    reporter.info(
+        "TERM_PROTOCOLS",
+        &format!(
+            "kitty keyboard protocol is {}, mouse pointer shapes are {}",
+            protocols.keyboard, protocols.pointer
+        ),
     );
 }
 

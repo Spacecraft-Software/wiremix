@@ -2,7 +2,7 @@
 @c SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 @c SPDX-License-Identifier: CC-BY-SA-4.0
 @c %**start of header
-@set VERSION 0.12.0
+@set VERSION 0.12.1
 @set UPDATED 2026-12-30
 @setfilename wiremix.info
 @settitle wiremix @value{VERSION}
@@ -58,6 +58,7 @@ terms of the Creative Commons Attribution-ShareAlike 4.0 International License
 * Global Flags::                Flags accepted by every command.
 * JSON Output and Exit Codes::  The machine-readable contract.
 * Configuration::               The @file{wiremix.toml} configuration file.
+* Terminal Features::           Keyboard protocol and mouse pointer shapes.
 * Accessibility::               Screen readers, high contrast, and color vision.
 * Reporting Bugs::              Maintainer and contact.
 @end menu
@@ -119,8 +120,9 @@ the TUI, except when you select a high-contrast or similar variant by name.
 Machine-readable output is never colored.
 
 @option{--format explore} selects the TUI explicitly. The TUI does @emph{not}
-start in an agent environment, when @code{stdout} is not a terminal, or when
-@env{TERM} is @samp{dumb} and accessible mode is off (@pxref{Accessibility}).
+start in an agent environment or when @code{stdout} is not a terminal. The
+full-screen TUI also needs a @env{TERM} that is set and not @samp{dumb}; the
+line-by-line one does not (@pxref{Accessibility}).
 Without a subcommand, wiremix then prints a warning
 and the output of @samp{wiremix node list --json}.
 
@@ -130,7 +132,8 @@ These options configure the TUI and are also honored when running it:
 @option{-c}/@option{--config}, @option{-r}/@option{--remote},
 @option{-f}/@option{--fps}, @option{-s}/@option{--char-set},
 @option{-t}/@option{--theme}, @option{-p}/@option{--peaks},
-@option{--mouse}/@option{--no-mouse}, @option{--tab},
+@option{--mouse}/@option{--no-mouse}, @option{--term-protocols},
+@option{--tab},
 @option{-T}/@option{--tabs}, @option{-m}/@option{--max-volume-percent},
 @option{--enforce-max-volume}, and @option{--lazy-capture}. Run
 @samp{wiremix --help} for the full list, or see @ref{Configuration} for the
@@ -426,6 +429,37 @@ The symbols used in the interface: @code{default}, @code{compat}, and
 Rules to hide objects, and templates to customize how streams, endpoints, and
 devices are named, based on their PipeWire properties.
 @end table
+
+@node Terminal Features
+@chapter Terminal Features
+
+The full-screen TUI asks the terminal which of these it supports, and only uses
+those. The accessible TUI and the commands use neither.
+
+@table @code
+@item keyboard
+The kitty keyboard protocol, which tells apart keys that otherwise look the
+same, such as @kbd{Tab} and @kbd{Ctrl+I}, so that you can bind both. No default
+key needs it. In WezTerm, turn it on with @code{enable_kitty_keyboard = true}.
+@item pointer
+Mouse pointer shapes: a hand over anything you can click.
+@end table
+
+To decide yourself, use @option{--term-protocols} or the
+@env{SPACECRAFT_TERM_PROTOCOLS} variable with a list of names, each after
+@samp{+} (on) or @samp{-} (off). @code{all} stands for every name. Later entries
+win over earlier ones, and the option wins over the variable:
+
+@example
+wiremix --term-protocols=-all,+keyboard
+@end example
+
+@option{--verbose} reports what is used and why. Other Spacecraft Software
+programs read the same variable, so it also accepts names that wiremix has no
+use for.
+
+wiremix restores the terminal when it is killed or crashes, except with
+@code{SIGKILL}, which no program can react to. Run @command{reset} after that.
 
 @node Accessibility
 @chapter Accessibility

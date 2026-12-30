@@ -3046,7 +3046,7 @@
 
 (package
   (name "wiremix")
-  (version "0.12.0")
+  (version "0.12.1")
   (source
    (origin
      (method url-fetch)
@@ -3054,7 +3054,7 @@
            "https://github.com/Spacecraft-Software/wiremix/releases/download/v"
            version "/wiremix-" version ".tar.gz"))
      (sha256
-      (base32 "1lcd9r5l4hz1gjbxf8f696zim83iv77pnl8hs1iyxhwxkx4ryy58"))))
+      (base32 "1cl7iph9k407a3bmg67gqplgninnd4v9wf0llid1pfghs8xmsxjd"))))
   (build-system cargo-build-system)
   (arguments
    (list

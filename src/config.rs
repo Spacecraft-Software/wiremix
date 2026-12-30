@@ -59,6 +59,15 @@ pub struct Config {
     pub filters: Vec<MatchCondition>,
 }
 
+impl Config {
+    /// The action bound to `key`. Terminals with the kitty keyboard protocol
+    /// also report Num Lock, Caps Lock and the keypad, which do not matter.
+    pub fn action(&self, key: &KeyEvent) -> Option<Action> {
+        let key = KeyEvent::new(key.code, key.modifiers);
+        self.keybindings.get(&key).copied()
+    }
+}
+
 /// Represents a configuration deserialized from a file. This gets baked into a
 /// Config, which, for example, has a single char_set and theme.
 #[derive(Deserialize, Debug)]

@@ -4,7 +4,7 @@
 
 [package]
 name = "wiremix"
-version = "0.12.0"
+version = "0.12.1"
 authors = [
     "Thomas Sowell <tom@ldtlb.com>",
     "Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>",
@@ -50,7 +50,7 @@ jiff = "0.2.29"
 libspa = "0.10.1"
 libspa-sys = "0.10.1"
 log = "0.4.24"
-nix = { version = "0.31.3", features = ["event", "term"] }
+nix = { version = "0.31.3", features = ["event", "poll", "term"] }
 pipewire = { version = "0.10.1", features = ["v0_3_44"] }
 pulp = "0.22.2"
 ratatui = { version = "0.30.2", features = ["serde"] }

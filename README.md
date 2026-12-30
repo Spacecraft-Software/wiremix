@@ -101,6 +101,9 @@ Options:
           Disable mouse support
       --mouse
           Enable mouse support
+      --term-protocols <LIST>
+          Terminal features to turn on or off, whatever the terminal says it
+          supports, such as -pointer or -all,+keyboard
       --tab <TAB>
           Initial tab view [possible values: playback, recording, output, input,
           configuration]
@@ -499,7 +502,7 @@ Conforms to The Steelbore Standard v2.26 — Category C, tailored (see the table
 | §19.2 Declaration | tailored | The category is declared here and in `AGENTS.md`, but not yet in the umbrella's `PROJECTS.md`. | 2026-12-30 |
 | §22 Budgets | tailored | None are set. Nobody has reported wiremix as slow or large. | 2026-12-30 |
 | §23.2 Interface control document | tailored | The manual describes the commands and `wiremix schema` prints their schema. There is no separate document with versions. | 2026-12-30 |
-| §24.3, §25.3 SBOM and release manifest | tailored | GitHub Actions is off, so the maintainer's computer makes the SBOM and runs the checks. The release notes serve as the manifest. | 2026-12-30 |
+| §24.3, §25.3 SBOM and release manifest | tailored | GitHub Actions runs the checks, but the SBOM is made on the maintainer's computer. The release notes serve as the manifest. | 2026-12-30 |
 
 ## Maintainer
 

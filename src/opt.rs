@@ -81,6 +81,11 @@ pub struct Opt {
     #[clap(long, conflicts_with = "no_mouse")]
     pub mouse: bool,
 
+    /// Terminal features to turn on or off, whatever the terminal says it
+    /// supports, such as -pointer or -all,+keyboard
+    #[clap(long, value_name = "LIST", allow_hyphen_values = true)]
+    pub term_protocols: Option<crate::terminal::Overrides>,
+
     /// Initial tab view
     #[clap(
         long,

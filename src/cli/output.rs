@@ -70,10 +70,8 @@ pub fn color_setting(global: &GlobalArgs) -> Option<bool> {
 
 /// Whether text written to stderr should be colored.
 pub fn color_stderr(global: &GlobalArgs) -> bool {
-    color_setting(global).unwrap_or_else(|| {
-        std::env::var_os("TERM").is_none_or(|term| term != "dumb")
-            && std::io::stderr().is_terminal()
-    })
+    color_setting(global)
+        .unwrap_or_else(|| capable_term() && std::io::stderr().is_terminal())
 }
 
 /// The resolved rendering for a one-shot command.
@@ -145,6 +143,12 @@ fn ci_set() -> bool {
         .is_some_and(|v| !v.is_empty() && v != "0" && v != "false")
 }
 
+/// Whether `TERM` names a terminal that understands escape sequences.
+fn capable_term() -> bool {
+    std::env::var_os("TERM")
+        .is_some_and(|term| !term.is_empty() && term != "dumb")
+}
+
 /// Why the TUI cannot run here, if it cannot. `requested` is whether the user
 /// asked for it with `--format explore`, which overrides `CI`. The accessible
 /// version (`linear`) needs nothing a dumb terminal lacks.
@@ -155,10 +159,8 @@ pub fn tui_blocker(requested: bool, linear: bool) -> Option<&'static str> {
         Some("`CI` is set")
     } else if !std::io::stdout().is_terminal() {
         Some("stdout is not a terminal")
-    } else if !linear
-        && std::env::var_os("TERM").is_some_and(|term| term == "dumb")
-    {
-        Some("`TERM` is `dumb`")
+    } else if !linear && !capable_term() {
+        Some("`TERM` is `dumb` or not set")
     } else {
         None
     }
