@@ -47,7 +47,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       localSrc
     else
       fetchurl {
-        url = "https://github.com/UnbreakableMJ/wiremix/releases/download/v${finalAttrs.version}/wiremix-${finalAttrs.version}.tar.gz";
+        url = "https://github.com/Spacecraft-Software/wiremix/releases/download/v${finalAttrs.version}/wiremix-${finalAttrs.version}.tar.gz";
         # Written by scripts/release-archive.sh.
         hash = "sha256-qHifSZ+dw+5j0BBRe8/ZcaAav0nGIdeXfOFDQktOjdE=";
       };

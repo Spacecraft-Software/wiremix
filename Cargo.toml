@@ -11,7 +11,7 @@ authors = [
 ]
 description = "A dual-mode (TUI + agent-native CLI) mixer for PipeWire"
 readme = "README.md"
-repository = "https://github.com/UnbreakableMJ/wiremix"
+repository = "https://github.com/Spacecraft-Software/wiremix"
 license = "GPL-3.0-or-later"
 categories = ["command-line-utilities", "multimedia::audio"]
 keywords = ["mixer", "pipewire", "volume", "audio", "tui"]
