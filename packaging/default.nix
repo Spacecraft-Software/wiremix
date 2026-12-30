@@ -40,7 +40,7 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "wiremix";
-  version = "0.12.0";
+  version = "0.12.1";
 
   src =
     if localSrc != null then
@@ -49,7 +49,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       fetchurl {
         url = "https://github.com/Spacecraft-Software/wiremix/releases/download/v${finalAttrs.version}/wiremix-${finalAttrs.version}.tar.gz";
         # Written by scripts/release-archive.sh.
-        hash = "sha256-qHifSZ+dw+5j0BBRe8/ZcaAav0nGIdeXfOFDQktOjdE=";
+        hash = "sha256-EgAUiqtFQ7t4tEPwmZh/FYrQR/e7bQcWlxNywGYnrz4=";
       };
 
   cargoLock.lockFile = ../Cargo.lock;
