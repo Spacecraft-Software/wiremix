@@ -19,12 +19,19 @@ use nix::libc;
 use nix::poll::{poll, PollFd, PollFlags};
 use nix::pty::{openpty, Winsize};
 use nix::sys::signal::{kill, Signal};
-use nix::sys::termios::{tcgetattr, Termios};
+use nix::sys::termios::{tcflow, tcgetattr, FlowArg, Termios};
 use nix::unistd::Pid;
 
 /// Generous, because the machine may be busy. No test waits this long unless it
 /// fails.
 const LIMIT: Duration = Duration::from_secs(20);
+
+const SIGNALS: [Signal; 4] = [
+    Signal::SIGTERM,
+    Signal::SIGHUP,
+    Signal::SIGINT,
+    Signal::SIGQUIT,
+];
 
 const SCREEN_ON: &str = "\x1b[?1049h";
 const POINTER_ON: &str = "\x1b]22;>default";
@@ -202,7 +209,7 @@ impl Drop for Terminal {
 #[test]
 fn signals_leave_the_terminal_as_it_was() {
     // Verifies: WMX-SRS-022, WMX-SRS-024
-    for signal in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
+    for signal in SIGNALS {
         let mut terminal =
             Terminal::start(signal.as_str(), Kind::Kitty, &[], "xterm-kitty");
         terminal.wait_for(POINTER_ON);
@@ -236,7 +243,7 @@ fn the_accessible_tui_and_the_prompt_restore_the_terminal() {
 #[test]
 fn signals_while_asking_leave_the_terminal_as_it_was() {
     // Verifies: WMX-SRS-022
-    for signal in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
+    for signal in SIGNALS {
         let name = format!("asking-{signal}");
         let mut terminal = Terminal::start(&name, Kind::Silent, &[], "xterm");
         // The program now waits for a reply that never comes.
@@ -247,6 +254,28 @@ fn signals_while_asking_leave_the_terminal_as_it_was() {
             terminal.assert_undone(SCREEN_ON, "\x1b[?1049l");
         }
     }
+}
+
+#[test]
+fn blocked_output_does_not_prevent_restoring_the_settings() {
+    // Verifies: WMX-SRS-022
+    let mut terminal = Terminal::start("blocked", Kind::Plain, &[], "xterm");
+    terminal.wait_for("\x1b[?1000h");
+    tcflow(&terminal.slave, FlowArg::TCOOFF).unwrap();
+    let pid = Pid::from_raw(terminal.child.id().try_into().unwrap());
+    kill(pid, Signal::SIGTERM).unwrap();
+    assert_eq!(terminal.wait().code(), Some(128 + Signal::SIGTERM as i32));
+    assert_eq!(tcgetattr(&terminal.slave).unwrap(), terminal.before);
+}
+
+#[test]
+fn signals_end_a_command_that_the_prompt_started() {
+    let args = ["-i", "node", "watch"];
+    let mut terminal = Terminal::start("command", Kind::Plain, &args, "xterm");
+    // Nothing shows when the command starts to wait for the server, which it
+    // does for longer than this.
+    std::thread::sleep(Duration::from_secs(1));
+    terminal.kill_with(Signal::SIGTERM);
 }
 
 #[test]

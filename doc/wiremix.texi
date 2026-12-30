@@ -120,9 +120,9 @@ the TUI, except when you select a high-contrast or similar variant by name.
 Machine-readable output is never colored.
 
 @option{--format explore} selects the TUI explicitly. The TUI does @emph{not}
-start in an agent environment, when @code{stdout} is not a terminal, or when
-@env{TERM} is @samp{dumb} and accessible mode is off (@pxref{Accessibility}),
-or @env{TERM} is not set.
+start in an agent environment or when @code{stdout} is not a terminal. The
+full-screen TUI also needs a @env{TERM} that is set and not @samp{dumb}; the
+line-by-line one does not (@pxref{Accessibility}).
 Without a subcommand, wiremix then prints a warning
 and the output of @samp{wiremix node list --json}.
 

@@ -114,8 +114,8 @@ fn complete(root: &clap::Command, line: &str) -> (usize, Vec<String>) {
 
 struct Terminal(
     Editor<Words, MemHistory>,
-    // Only there to restore the terminal.
-    #[expect(dead_code, reason = "acts when dropped")] Session,
+    // Only there to restore the terminal when dropped.
+    Session,
 );
 
 impl Terminal {

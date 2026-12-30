@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Without `TERM`, wiremix lists the nodes instead of starting the TUI, as it does
-  with `TERM=dumb`.
+- Without `TERM`, wiremix lists the nodes instead of starting the full-screen
+  TUI. Accessible mode still works.
 
 ### Fixed
 

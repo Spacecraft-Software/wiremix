@@ -15,7 +15,7 @@ use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, stdout, Read, Write};
 use std::os::fd::AsFd;
-use std::sync::{Mutex, Once, PoisonError};
+use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -34,8 +34,8 @@ use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use nix::sys::termios::{tcgetattr, tcsetattr, SetArg, Termios};
 use ratatui::backend::CrosstermBackend;
 use ratatui::DefaultTerminal;
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-use signal_hook::iterator::{Handle, Signals};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+use signal_hook::iterator::Signals;
 
 /// The environment variable that overrides detection.
 pub const ENV_VAR: &str = "SPACECRAFT_TERM_PROTOCOLS";
@@ -271,7 +271,12 @@ fn parse(bytes: &[u8]) -> Replies {
                     .windows(2)
                     .position(|w| w == b"\x1b\\")
                     .map(|i| i + 2)),
-            _ => Some(0),
+            // The two-byte form of some function keys.
+            Some(b'O') => Some(tail.len().min(2)),
+            // Nothing, or the start of the next sequence.
+            None | Some(0x1b) => Some(0),
+            // Alt and a key. Without Alt it could mean something else.
+            Some(_) => Some(1),
         };
         let Some(end) = end else {
             // Incomplete so far.
@@ -295,8 +300,6 @@ fn parse(bytes: &[u8]) -> Replies {
 /// Which modes are on.
 #[derive(Debug, Default)]
 struct Modes {
-    /// The settings to go back to.
-    settings: Option<Termios>,
     raw: bool,
     screen: bool,
     mouse: bool,
@@ -307,13 +310,27 @@ struct Modes {
 /// The terminal belongs to the whole process, and the panic hook and the signal
 /// thread have to reach its state.
 static MODES: Mutex<Modes> = Mutex::new(Modes {
-    settings: None,
     raw: false,
     screen: false,
     mouse: false,
     keyboard: false,
     pointer: false,
 });
+
+/// The settings to go back to. They have their own lock, held only briefly, so
+/// that they can be restored even while output to the terminal is blocked.
+static SETTINGS: Mutex<Option<Termios>> = Mutex::new(None);
+
+fn settings() -> MutexGuard<'static, Option<Termios>> {
+    SETTINGS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Put the settings back. The modes that the terminal itself keeps stay on.
+fn restore_settings() {
+    if let (Some(settings), Ok(tty)) = (settings().take(), tty()) {
+        let _ = tcsetattr(&tty, SetArg::TCSANOW, &settings);
+    }
+}
 
 impl Modes {
     /// Turn everything off, in the reverse order of turning it on. One failure
@@ -359,17 +376,17 @@ fn restore() {
             let _ = disable_raw_mode();
         }
         // The prompt has its own raw mode, which only this undoes.
-        if let (Some(settings), Ok(tty)) = (modes.settings.take(), tty()) {
-            let _ = tcsetattr(&tty, SetArg::TCSANOW, &settings);
-        }
+        restore_settings();
     });
 }
 
 /// Restores the terminal when dropped, on a panic, or on a signal.
+///
+/// The signals that the first session of a process handles stay handled after
+/// it is dropped, and still end the program: once a signal has a handler, it
+/// does not go back to its default action by itself.
 #[derive(Debug)]
-pub struct Session {
-    signals: Handle,
-}
+pub struct Session(());
 
 impl Session {
     /// Watch over a terminal that something else puts into raw mode, such as
@@ -379,7 +396,7 @@ impl Session {
     ///
     /// Returns an error if signals cannot be handled.
     pub fn watch() -> io::Result<Self> {
-        Self::start(&[SIGTERM, SIGHUP])
+        Self::start(&[SIGTERM, SIGHUP, SIGQUIT])
     }
 
     /// Watch over the terminal before wiremix itself changes it.
@@ -388,7 +405,7 @@ impl Session {
     ///
     /// Returns an error if signals cannot be handled.
     pub fn new() -> io::Result<Self> {
-        Self::start(&[SIGTERM, SIGHUP, SIGINT])
+        Self::start(&[SIGTERM, SIGHUP, SIGQUIT, SIGINT])
     }
 
     /// Turn on raw mode only, for output that works line by line.
@@ -457,6 +474,7 @@ impl Session {
 
     fn start(signals: &[i32]) -> io::Result<Self> {
         static HOOK: Once = Once::new();
+        static HANDLED: Mutex<bool> = Mutex::new(false);
         HOOK.call_once(|| {
             let previous = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
@@ -465,25 +483,28 @@ impl Session {
             }));
         });
 
-        let settings = tty().and_then(|tty| Ok(tcgetattr(&tty)?)).ok();
-        with_modes(|modes| modes.settings = settings);
-        let mut signals = Signals::new(signals)?;
-        let handle = signals.handle();
-        thread::Builder::new().name(String::from("signals")).spawn(
-            move || {
-                if let Some(signal) = signals.forever().next() {
-                    end(signal);
-                }
-            },
-        )?;
-        Ok(Self { signals: handle })
+        *settings() = tty().and_then(|tty| Ok(tcgetattr(&tty)?)).ok();
+        let session = Self(());
+        let mut handled =
+            HANDLED.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*handled {
+            let mut signals = Signals::new(signals)?;
+            thread::Builder::new().name(String::from("signals")).spawn(
+                move || {
+                    if let Some(signal) = signals.forever().next() {
+                        end(signal);
+                    }
+                },
+            )?;
+            *handled = true;
+        }
+        Ok(session)
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
         restore();
-        self.signals.close();
     }
 }
 
@@ -492,6 +513,7 @@ fn end(signal: i32) {
     // Without this thread, only the time limit is lost.
     let _ = thread::Builder::new().spawn(move || {
         thread::sleep(RESTORE_LIMIT);
+        restore_settings();
         signal_hook::low_level::exit(128 + signal);
     });
     // Holding on to stdout keeps the TUI from drawing again.
@@ -519,6 +541,14 @@ mod tests {
 
     fn overrides(list: &str) -> Overrides {
         list.parse().unwrap()
+    }
+
+    #[test]
+    fn keys_with_escape_sequences_are_dropped_whole() {
+        // Alt+1, F1, Alt+Up, and Escape as the last key.
+        let replies = parse(b"\x1b1a\x1bOPb\x1b\x1b[Ac\x1b");
+        let typed: Vec<_> = replies.typed.iter().map(|key| key.code).collect();
+        assert_eq!(typed, ['a', 'b', 'c'].map(KeyCode::Char));
     }
 
     #[test]
