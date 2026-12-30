@@ -3051,7 +3051,7 @@
    (origin
      (method url-fetch)
      (uri (string-append
-           "https://github.com/UnbreakableMJ/wiremix/releases/download/v"
+           "https://github.com/Spacecraft-Software/wiremix/releases/download/v"
            version "/wiremix-" version ".tar.gz"))
      (sha256
       (base32 "1lcd9r5l4hz1gjbxf8f696zim83iv77pnl8hs1iyxhwxkx4ryy58"))))

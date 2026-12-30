@@ -18,7 +18,7 @@ makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
 # With link-time optimization on, the linker cannot read the C code in libspa.
 options=('!lto')
 install=wiremix.install
-source=("https://github.com/UnbreakableMJ/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+source=("https://github.com/Spacecraft-Software/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('a8789f499f9dc3ee63d010517bcfd971a01abf49c621d7977ce143424b4e8dd1')
 
 prepare() {
