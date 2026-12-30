@@ -11,6 +11,7 @@ use crate::cli::error::AppError;
 use crate::cli::output::Format;
 use crate::cli::{DOCS_URL, MAINTAINER, TOOL, VERSION, WEBSITE};
 use crate::config::palette;
+use crate::terminal::ENV_VAR;
 
 #[derive(Clone, Copy)]
 struct Param {
@@ -436,6 +437,10 @@ fn diagnostic_codes() -> Value {
         "THEME": "the theme in use (--verbose)",
         "ACCESSIBILITY_IGNORED": "SPACECRAFT_A11Y has an unusable value",
         "ACCESSIBILITY": "whether accessible mode is on (--verbose)",
+        "TERM_PROTOCOLS_IGNORED":
+            "SPACECRAFT_TERM_PROTOCOLS has an unusable value",
+        "TERM_PROTOCOLS":
+            "the terminal protocols that the TUI uses (--verbose)",
         "UNKNOWN_FIELD": "a --fields name matches no record",
         "OUTPUT_MODE": "the output mode in use (--verbose)",
     })
@@ -625,6 +630,13 @@ pub fn describe() -> Value {
         "exit_codes": exit_codes(),
         "diagnostic_codes": diagnostic_codes(),
         "themes": themes,
+        "terminal_protocols": {
+            "used_by": "the TUI, if the terminal supports them",
+            "names": ["keyboard", "pointer"],
+            "flag": "--term-protocols",
+            "variable": ENV_VAR,
+            "example": "wiremix --term-protocols=-all,+keyboard",
+        },
         "commands": commands,
     })
 }

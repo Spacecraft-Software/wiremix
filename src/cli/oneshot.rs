@@ -32,6 +32,54 @@ pub struct Connection {
     session: Session,
 }
 
+/// Collect events until PipeWire has listed everything.
+///
+/// An error is not the end: PipeWire also reports one for each object that
+/// vanished before it could be looked at. The last one is only passed on if
+/// the list never completes.
+fn first_state(
+    rx: &Receiver<Event>,
+    timeout: Duration,
+) -> Result<State, AppError> {
+    let mut state = State::default();
+    let mut error = None;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(remaining) {
+            Ok(Event::Ready) => break,
+            Ok(Event::State(event)) => {
+                state.update(event);
+            }
+            Ok(Event::Error(message)) => error = Some(message),
+            Err(reason) => {
+                return Err(match (error, reason) {
+                    (Some(message), _) => AppError::unavailable(format!(
+                        "PipeWire error: {message}"
+                    )),
+                    (None, RecvTimeoutError::Timeout) => AppError::new(
+                        ErrorCode::Timeout,
+                        "timed out waiting for PipeWire state",
+                    ),
+                    (None, RecvTimeoutError::Disconnected) => {
+                        AppError::unavailable(
+                            "PipeWire monitor thread stopped unexpectedly",
+                        )
+                    }
+                });
+            }
+        }
+    }
+
+    // Drain anything already queued so the snapshot is as fresh as possible.
+    for event in rx.try_iter() {
+        if let Event::State(event) = event {
+            state.update(event);
+        }
+    }
+    Ok(state)
+}
+
 impl Connection {
     /// Connect, wait for the initial snapshot, and return it.
     pub fn open(remote: Option<String>) -> Result<Self, AppError> {
@@ -41,39 +89,7 @@ impl Connection {
             AppError::unavailable(format!("failed to connect to PipeWire: {e}"))
         })?;
 
-        let mut state = State::default();
-        let deadline = Instant::now() + READY_TIMEOUT;
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(remaining) {
-                Ok(Event::Ready) => break,
-                Ok(Event::State(event)) => {
-                    state.update(event);
-                }
-                Ok(Event::Error(message)) => {
-                    return Err(AppError::unavailable(format!(
-                        "PipeWire error: {message}"
-                    )));
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err(AppError::new(
-                        ErrorCode::Timeout,
-                        "timed out waiting for PipeWire state",
-                    ));
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(AppError::unavailable(
-                        "PipeWire monitor thread stopped unexpectedly",
-                    ));
-                }
-            }
-        }
-
-        // Drain anything already queued so the snapshot is as fresh as possible.
-        while let Ok(Event::State(event)) = rx.try_recv() {
-            state.update(event);
-        }
-
+        let state = first_state(&rx, READY_TIMEOUT)?;
         Ok(Self { rx, state, session })
     }
 
@@ -151,5 +167,37 @@ impl Connection {
                 Err(_) => break,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error() -> Event {
+        Event::Error(String::from("no global 42"))
+    }
+
+    #[test]
+    fn objects_that_vanish_do_not_stop_a_command() {
+        // Verifies: WMX-SRS-025
+        let (tx, rx) = mpsc::channel();
+        tx.send(error()).unwrap();
+        tx.send(Event::Ready).unwrap();
+        assert!(first_state(&rx, READY_TIMEOUT).is_ok());
+    }
+
+    #[test]
+    fn an_error_explains_a_failed_connection() {
+        // Verifies: WMX-SRS-009
+        let (tx, rx) = mpsc::channel();
+        tx.send(error()).unwrap();
+        let waiting = first_state(&rx, Duration::ZERO).err().unwrap();
+        assert!(waiting.message.contains("no global 42"));
+
+        tx.send(error()).unwrap();
+        drop(tx);
+        let stopped = first_state(&rx, READY_TIMEOUT).err().unwrap();
+        assert!(stopped.message.contains("no global 42"));
     }
 }

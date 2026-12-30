@@ -7,12 +7,6 @@ use std::sync::{mpsc, Arc};
 
 use anyhow::Result;
 
-use crossterm::{
-    event::{DisableMouseCapture, EnableMouseCapture},
-    terminal::{disable_raw_mode, enable_raw_mode},
-    ExecutableCommand,
-};
-
 use wiremix::app;
 use wiremix::cli::{
     self,
@@ -24,6 +18,7 @@ use wiremix::config::{Config, Peaks};
 use wiremix::event::Event;
 use wiremix::input;
 use wiremix::opt::Opt;
+use wiremix::terminal;
 use wiremix::wirehose::Session;
 
 /// Load the configuration, requiring the file to exist if the user named it.
@@ -51,11 +46,7 @@ fn run_accessible(
 ) -> Result<()> {
     // Never shown, so do not measure them.
     config.peaks = Peaks::Off;
-    enable_raw_mode()?;
-    let _raw_mode = scopeguard::guard((), |()| {
-        // Nothing is left to do about a terminal that is gone.
-        let _ = disable_raw_mode();
-    });
+    let _terminal = terminal::Session::raw()?;
     let _input_handle = input::spawn(event_tx);
     app::App::new(client, event_rx, config).run_linear(&mut stdout())
 }
@@ -85,6 +76,8 @@ fn main() -> Result<()> {
     let dump_events = opt.dump_events;
     #[cfg(not(debug_assertions))]
     let dump_events = false;
+
+    let term_protocols = opt.term_protocols;
 
     // One-shot machine CLI: a subcommand was given, or the TUI can't run here.
     // Runs, prints, and exits without ever starting the TUI. The connection is
@@ -145,26 +138,15 @@ fn main() -> Result<()> {
     }
     // crossterm reads NO_COLOR itself; the resolved theme takes precedence.
     crossterm::style::force_color_output(theme.color);
-    let support_mouse = config.mouse;
-    if support_mouse {
-        stdout().execute(EnableMouseCapture)?;
+    let (overrides, warning) = terminal::Overrides::resolve(term_protocols);
+    let protocols = terminal::detect(overrides);
+    cli::report_protocols(&reporter, &protocols, warning.as_deref());
+    for key in &protocols.typed {
+        event_tx.send(Event::Input(crossterm::event::Event::Key(*key)))?;
     }
-    let mut terminal = ratatui::try_init().inspect_err(|_| {
-        if support_mouse {
-            // Already failing; the original error is the one to report.
-            let _ = stdout().execute(DisableMouseCapture);
-        }
-    })?;
-    terminal.clear()?;
-    // Start reading input only after clear(): it asks the terminal for the
-    // cursor position, and a running input thread blocks the reply.
+    // Declared first, so that input is no longer read when it is dropped.
+    let (_session, mut terminal) =
+        terminal::Session::full_screen(config.mouse, &protocols)?;
     let _input_handle = input::spawn(Arc::clone(&event_tx));
-    let app_result =
-        app::App::new(&client, event_rx, config).run(&mut terminal);
-    ratatui::restore();
-    if support_mouse {
-        stdout().execute(DisableMouseCapture)?;
-    }
-
-    app_result
+    app::App::new(&client, event_rx, config).run(&mut terminal)
 }

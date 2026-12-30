@@ -32,6 +32,7 @@ use crate::cli::{
     TargetValues, TOOL,
 };
 use crate::config::Config;
+use crate::terminal::Session;
 use crate::view::{Node, Target, View};
 use crate::wirehose::{media_class, ObjectId};
 
@@ -111,7 +112,11 @@ fn complete(root: &clap::Command, line: &str) -> (usize, Vec<String>) {
     (start, candidates)
 }
 
-struct Terminal(Editor<Words, MemHistory>);
+struct Terminal(
+    Editor<Words, MemHistory>,
+    // Only there to restore the terminal.
+    #[expect(dead_code, reason = "acts when dropped")] Session,
+);
 
 impl Terminal {
     fn new() -> Result<Self, AppError> {
@@ -125,7 +130,9 @@ impl Terminal {
             root: usage::line_command(),
             enabled: true,
         }));
-        Ok(Self(editor))
+        let session = Session::watch()
+            .map_err(|e| terminal_error(&ReadlineError::Io(e)))?;
+        Ok(Self(editor, session))
     }
 }
 

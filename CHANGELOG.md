@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- In terminals that support them, the TUI uses the kitty keyboard protocol and
+  shows a hand as the mouse pointer over anything you can click.
+  `--term-protocols` and `SPACECRAFT_TERM_PROTOCOLS` turn these on or off.
+
+### Changed
+
+- Without `TERM`, wiremix lists the nodes instead of starting the TUI, as it does
+  with `TERM=dumb`.
+
+### Fixed
+
+- The terminal is restored when wiremix is killed or crashes, or when starting
+  the TUI fails. Before, it could be left in raw mode, with mouse reporting on.
+- The TUI starts in terminals that do not report the cursor position.
+- Commands no longer fail with "no global" when another audio program connects
+  or disconnects while they start.
+
 ## [0.12.0] - 2026-12-30
 
 The first release of this fork.

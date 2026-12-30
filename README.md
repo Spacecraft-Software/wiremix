@@ -101,6 +101,9 @@ Options:
           Disable mouse support
       --mouse
           Enable mouse support
+      --term-protocols <LIST>
+          Terminal features to turn on or off, whatever the terminal says it
+          supports, such as -pointer or -all,+keyboard
       --tab <TAB>
           Initial tab view [possible values: playback, recording, output, input,
           configuration]

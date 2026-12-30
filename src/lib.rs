@@ -16,6 +16,7 @@ pub mod meter;
 pub mod node_widget;
 pub mod object_list;
 pub mod opt;
+pub mod terminal;
 pub mod view;
 pub mod wirehose;
 
