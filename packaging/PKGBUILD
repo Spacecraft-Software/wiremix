@@ -12,8 +12,11 @@ pkgdesc='Mixer for PipeWire with a TUI and a command-line interface'
 arch=('x86_64' 'aarch64')
 url='https://Wiremix.SpacecraftSoftware.org/'
 license=('GPL-3.0-or-later')
-depends=('gcc-libs' 'glibc' 'libpipewire')
+# Not only libpipewire: programs need the client.conf in pipewire.
+depends=('glibc' 'libgcc' 'pipewire')
 makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
+# With link-time optimization on, the linker cannot read the C code in libspa.
+options=('!lto')
 install=wiremix.install
 source=("https://github.com/UnbreakableMJ/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('31bb5b6762c915ba1d5d0576848a5adf0ee895099e20fec5d6084018ab15d10b')
