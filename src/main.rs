@@ -139,14 +139,15 @@ fn main() -> Result<()> {
     // crossterm reads NO_COLOR itself; the resolved theme takes precedence.
     crossterm::style::force_color_output(theme.color);
     let (overrides, warning) = terminal::Overrides::resolve(term_protocols);
-    let protocols = terminal::detect(overrides);
+    let session = terminal::Session::new()?;
+    let protocols = session.detect(overrides);
     cli::report_protocols(&reporter, &protocols, warning.as_deref());
     for key in &protocols.typed {
         event_tx.send(Event::Input(crossterm::event::Event::Key(*key)))?;
     }
     // Declared first, so that input is no longer read when it is dropped.
     let (_session, mut terminal) =
-        terminal::Session::full_screen(config.mouse, &protocols)?;
+        session.full_screen(config.mouse, &protocols)?;
     let _input_handle = input::spawn(Arc::clone(&event_tx));
     app::App::new(&client, event_rx, config).run(&mut terminal)
 }

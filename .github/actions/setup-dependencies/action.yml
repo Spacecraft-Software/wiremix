@@ -16,4 +16,7 @@ runs:
       run: sudo apt-get update
     - name: Install dependencies
       shell: bash
-      run: sudo apt-get install -y libpipewire-0.3-dev pkg-config clang
+      # Without the client configuration, PipeWire logs to stderr on its own.
+      run: >
+        sudo apt-get install -y libpipewire-0.3-dev pipewire-bin
+        pkg-config clang

@@ -165,8 +165,13 @@ impl Terminal {
 
     /// End wiremix with `signal`, and check that the terminal is as before.
     fn end_with(&mut self, signal: Signal) {
-        let pid = Pid::from_raw(self.child.id().try_into().unwrap());
         assert_ne!(tcgetattr(&self.slave).unwrap(), self.before);
+        self.kill_with(signal);
+    }
+
+    /// The same, at a moment when raw mode may be on or off.
+    fn kill_with(&mut self, signal: Signal) {
+        let pid = Pid::from_raw(self.child.id().try_into().unwrap());
         kill(pid, signal).unwrap();
         assert_eq!(self.wait().signal(), Some(signal as i32), "{self}");
         assert_eq!(tcgetattr(&self.slave).unwrap(), self.before, "{self}");
@@ -226,6 +231,22 @@ fn the_accessible_tui_and_the_prompt_restore_the_terminal() {
     }
     linear.end_with(Signal::SIGTERM);
     assert!(!linear.output.contains('\x1b'), "{linear}");
+}
+
+#[test]
+fn signals_while_asking_leave_the_terminal_as_it_was() {
+    // Verifies: WMX-SRS-022
+    for signal in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
+        let name = format!("asking-{signal}");
+        let mut terminal = Terminal::start(&name, Kind::Silent, &[], "xterm");
+        // The program now waits for a reply that never comes.
+        terminal.wait_for("\x1b[c");
+        terminal.kill_with(signal);
+        // The signal also ends the wait, so the TUI may open for a moment.
+        if terminal.output.contains(SCREEN_ON) {
+            terminal.assert_undone(SCREEN_ON, "\x1b[?1049l");
+        }
+    }
 }
 
 #[test]

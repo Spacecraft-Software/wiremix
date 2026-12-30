@@ -162,20 +162,6 @@ pub struct Protocols {
     pub typed: Vec<KeyEvent>,
 }
 
-/// Find out which protocols the terminal supports, unless `overrides` settles
-/// it. A terminal that cannot be asked supports none.
-///
-/// Must not run while anything else reads from the terminal.
-pub fn detect(overrides: Overrides) -> Protocols {
-    let open = overrides.keyboard.is_none() || overrides.pointer.is_none();
-    let replies = open.then(ask).and_then(Result::ok).unwrap_or_default();
-    Protocols {
-        keyboard: Decision::new(overrides.keyboard, replies.keyboard),
-        pointer: Decision::new(overrides.pointer, replies.pointer),
-        typed: replies.typed,
-    }
-}
-
 /// What the terminal answered.
 #[derive(Debug, Default, PartialEq)]
 struct Replies {
@@ -188,7 +174,7 @@ struct Replies {
 
 fn ask() -> io::Result<Replies> {
     let mut tty = tty()?;
-    enable_raw_mode()?;
+    raw_mode()?;
     let _raw_mode = scopeguard::guard((), |()| {
         let _ = disable_raw_mode();
     });
@@ -356,6 +342,15 @@ fn with_modes<T>(action: impl FnOnce(&mut Modes) -> T) -> T {
     action(&mut MODES.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
+/// Turn on raw mode. Waits forever once [`end()`] is ending the program, so that
+/// it cannot undo the cleanup.
+fn raw_mode() -> io::Result<()> {
+    with_modes(|modes| {
+        modes.raw = true;
+        enable_raw_mode()
+    })
+}
+
 /// Put the terminal back as it was.
 fn restore() {
     with_modes(|modes| {
@@ -387,16 +382,38 @@ impl Session {
         Self::start(&[SIGTERM, SIGHUP])
     }
 
+    /// Watch over the terminal before wiremix itself changes it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if signals cannot be handled.
+    pub fn new() -> io::Result<Self> {
+        Self::start(&[SIGTERM, SIGHUP, SIGINT])
+    }
+
     /// Turn on raw mode only, for output that works line by line.
     ///
     /// # Errors
     ///
     /// Returns an error if the terminal cannot be set up.
     pub fn raw() -> io::Result<Self> {
-        let session = Self::start(&[SIGTERM, SIGHUP, SIGINT])?;
-        with_modes(|modes| modes.raw = true);
-        enable_raw_mode()?;
+        let session = Self::new()?;
+        raw_mode()?;
         Ok(session)
+    }
+
+    /// Find out which protocols the terminal supports, unless `overrides`
+    /// settles it. A terminal that cannot be asked supports none.
+    ///
+    /// Must not run while anything else reads from the terminal.
+    pub fn detect(&self, overrides: Overrides) -> Protocols {
+        let open = overrides.keyboard.is_none() || overrides.pointer.is_none();
+        let replies = open.then(ask).and_then(Result::ok).unwrap_or_default();
+        Protocols {
+            keyboard: Decision::new(overrides.keyboard, replies.keyboard),
+            pointer: Decision::new(overrides.pointer, replies.pointer),
+            typed: replies.typed,
+        }
     }
 
     /// Turn on everything that the full-screen TUI needs.
@@ -405,10 +422,11 @@ impl Session {
     ///
     /// Returns an error if the terminal cannot be set up.
     pub fn full_screen(
+        self,
         mouse: bool,
         protocols: &Protocols,
     ) -> io::Result<(Self, DefaultTerminal)> {
-        let session = Self::raw()?;
+        raw_mode()?;
         let mut out = stdout();
         // Each mode is noted first: turning one off that is not on is harmless.
         with_modes(|modes| {
@@ -434,7 +452,7 @@ impl Session {
         // terminal that does not answer. Some do not clear the screen.
         let mut backend = CrosstermBackend::new(out);
         ratatui::backend::Backend::clear(&mut backend)?;
-        Ok((session, DefaultTerminal::new(backend)?))
+        Ok((self, DefaultTerminal::new(backend)?))
     }
 
     fn start(signals: &[i32]) -> io::Result<Self> {
