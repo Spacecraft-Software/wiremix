@@ -6,7 +6,7 @@
 # directory with `makepkg`. scripts/release-archive.sh writes the checksum.
 
 pkgname=wiremix
-pkgver=0.11.0
+pkgver=0.12.0
 pkgrel=1
 pkgdesc='Mixer for PipeWire with a TUI and a command-line interface'
 arch=('x86_64' 'aarch64')
@@ -19,7 +19,7 @@ makedepends=('cargo' 'clang' 'pkgconf' 'texinfo')
 options=('!lto')
 install=wiremix.install
 source=("https://github.com/UnbreakableMJ/wiremix/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('31bb5b6762c915ba1d5d0576848a5adf0ee895099e20fec5d6084018ab15d10b')
+sha256sums=('40fa9fe891ea6372407828900840a3427c1d33f38cb4d77d86eb623b94fbbc3f')
 
 prepare() {
 	cd "$pkgname-$pkgver"

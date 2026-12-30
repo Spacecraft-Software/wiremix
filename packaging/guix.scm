@@ -3046,7 +3046,7 @@
 
 (package
   (name "wiremix")
-  (version "0.11.0")
+  (version "0.12.0")
   (source
    (origin
      (method url-fetch)
@@ -3054,7 +3054,7 @@
            "https://github.com/UnbreakableMJ/wiremix/releases/download/v"
            version "/wiremix-" version ".tar.gz"))
      (sha256
-      (base32 "02yi2nmihh08sv2zw84y16ayh3nzba588xh5blfvl5f9c9kmpfri"))))
+      (base32 "0gxwzfa3nqpbhryxgd4cycrisz22ld00i418g1074qzaj7l9zyj0"))))
   (build-system cargo-build-system)
   (arguments
    (list
